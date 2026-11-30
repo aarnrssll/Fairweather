@@ -36,14 +36,14 @@ export async function fetchJson(url, { timeout = 10000, headers } = {}) {
   }
 }
 
-export function forecastUrl(place) {
+export function forecastUrl(place, days = 7) {
   const p = new URLSearchParams({
     latitude: place.lat.toFixed(4),
     longitude: place.lon.toFixed(4),
     timezone: 'auto',
     timeformat: 'unixtime',
     past_days: '1',
-    forecast_days: '7',
+    forecast_days: String(Math.min(16, Math.max(7, days))),
     current: CURRENT_VARS.join(','),
     hourly: HOURLY_VARS.join(','),
     daily: DAILY_VARS.join(','),
@@ -52,8 +52,8 @@ export function forecastUrl(place) {
   return `${FORECAST}?${p}`;
 }
 
-export async function getForecast(place) {
-  return fetchJson(forecastUrl(place));
+export async function getForecast(place, days = 7) {
+  return fetchJson(forecastUrl(place, days));
 }
 
 export async function getAirQuality(place) {

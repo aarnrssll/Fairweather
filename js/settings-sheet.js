@@ -2,7 +2,7 @@
 // main-screen sections and current-condition tiles. Changes apply immediately.
 
 import { UNIT_OPTIONS, UNIT_PRESETS, escapeHtml } from './format.js';
-import { SECTIONS, TILES, defaultLayout } from './places.js';
+import { SECTIONS, TILES, GRAPHS, GRAPH_DAYS, defaultLayout } from './places.js';
 import { ICON } from './icons.js';
 
 const UNIT_ROWS = [['temp', 'Temperature'], ['wind', 'Wind'], ['precip', 'Precipitation'], ['pressure', 'Pressure']];
@@ -13,6 +13,9 @@ export function createSettingsSheet({ getUnits, setUnits, getLayout, setLayout, 
   const unitsList = sheet.querySelector('#units-list');
   const sectionsList = sheet.querySelector('#sections-list');
   const tilesList = sheet.querySelector('#tiles-list');
+  const graphsList = sheet.querySelector('#graphs-list');
+  const daysGroup = sheet.querySelector('#graph-days');
+  const LISTS = { sections: [sectionsList, SECTIONS], tiles: [tilesList, TILES], graphs: [graphsList, GRAPHS] };
   const presets = sheet.querySelectorAll('[data-preset]');
   const aboutList = sheet.querySelector('#about');
   let opener = null;
@@ -37,8 +40,8 @@ export function createSettingsSheet({ getUnits, setUnits, getLayout, setLayout, 
 
   function render() {
     renderUnits();
-    renderOrder(sectionsList, 'sections', SECTIONS);
-    renderOrder(tilesList, 'tiles', TILES);
+    for (const [kind, [el, known]] of Object.entries(LISTS)) renderOrder(el, kind, known);
+    renderDays();
     renderAbout();
   }
 
@@ -134,18 +137,33 @@ export function createSettingsSheet({ getUnits, setUnits, getLayout, setLayout, 
       return;
     }
     setLayout(layout);
-    const listEl = kind === 'sections' ? sectionsList : tilesList;
-    renderOrder(listEl, kind, kind === 'sections' ? SECTIONS : TILES);
+    const [listEl, known] = LISTS[kind];
+    renderOrder(listEl, kind, known);
     // Keep focus on the moved row's button so repeated taps/keys keep working.
     if (e.type === 'click') {
       const again = listEl.querySelector(`[data-id="${t.closest('[data-move]').dataset.id}"][data-move="${t.closest('[data-move]').dataset.move}"]`);
       (again && !again.disabled ? again : listEl.querySelector(`input[data-id="${t.closest('[data-move]').dataset.id}"]`))?.focus();
     }
   }
-  for (const el of [sectionsList, tilesList]) {
+  for (const el of [sectionsList, tilesList, graphsList]) {
     el.addEventListener('change', onOrderEvent);
     el.addEventListener('click', onOrderEvent);
   }
+
+  // ---- Graph time period ----
+  function renderDays() {
+    const current = getLayout().graphDays;
+    daysGroup.innerHTML = GRAPH_DAYS.map((d) => `
+      <button type="button" role="radio" aria-checked="${d === current}" class="${d === current ? 'is-on' : ''}" data-days="${d}"
+        aria-label="${d} ${d === 1 ? 'day' : 'days'}">${d}${d === current ? (d === 1 ? ' day' : ' days') : ''}</button>`).join('');
+  }
+  daysGroup.addEventListener('click', (e) => {
+    const b = e.target.closest('[data-days]');
+    if (!b) return;
+    setLayout({ ...getLayout(), graphDays: Number(b.dataset.days) });
+    renderDays();
+    daysGroup.querySelector('.is-on')?.focus();
+  });
 
   sheet.querySelector('#settings-reset').addEventListener('click', () => {
     setLayout(defaultLayout());

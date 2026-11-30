@@ -430,3 +430,8 @@ body.radar-full { overflow: hidden; }
 .about-credits li { margin: 3px 0; }
 /* Keep the map library's internal layers (z-index up to 1000) inside the map, below sheets and dialogs. */
 .radar-map { position: relative; isolation: isolate; z-index: 0; }
+.setting-stack { flex-direction: column; align-items: stretch; gap: 8px; padding: 12px 14px; }
+.segmented-full { display: flex; }
+.segmented-full button { flex: 1; min-width: 0; padding: 0 4px; white-space: nowrap; }
+.segmented-full button.is-on { flex: 1.8; }
+.mg-empty { margin: 0 16px; color: var(--text-secondary); font-size: 14px; }

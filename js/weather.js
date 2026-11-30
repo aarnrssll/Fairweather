@@ -11,8 +11,8 @@ async function settle(promise) {
 }
 
 /** Fetch everything for a place. Throws only if Open-Meteo (the backbone) fails. */
-export async function loadWeather(place) {
-  const forecastP = om.getForecast(place);
+export async function loadWeather(place, { days = 7 } = {}) {
+  const forecastP = om.getForecast(place, days);
   const aqP = settle(om.getAirQuality(place));
   const nwsP = settle(loadNws(place));
 

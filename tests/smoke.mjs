@@ -56,6 +56,7 @@ async function routes(context, opt = {}) {
   await context.route(/api\.open-meteo\.com\/v1\/forecast/, (route) => {
     if (gate(route)) return;
     const u = new URL(route.request().url());
+    if (opt.seenDays && u.searchParams.get('hourly')) opt.seenDays.push(Number(u.searchParams.get('forecast_days')));
     const lats = u.searchParams.get('latitude').split(',').map(Number);
     if (!u.searchParams.get('hourly')) {
       // favorites list: current conditions for several places
@@ -168,7 +169,8 @@ async function main() {
     // 1. US place: NWS + Open-Meteo, alert, nearby fresh station
     console.log('US place (NWS + Open-Meteo)');
     {
-      const { page, errors, context } = await newPage(browser, { seed: { 'wx.last': { type: 'place', place: GEORGETOWN } }, alert: true, nearStation: true });
+      const seenDays = [];
+      const { page, errors, context } = await newPage(browser, { seed: { 'wx.last': { type: 'place', place: GEORGETOWN } }, alert: true, nearStation: true, seenDays });
       await page.goto(BASE);
       await loaded(page);
       await page.waitForFunction(() => window.__wx.state.model?.nwsStatus === 'ok');
@@ -298,16 +300,44 @@ async function main() {
       await page.click('#tiles-list label:has(input[data-id="humidity"])');
       for (let k = 0; k < 5; k++) await page.click('#tiles-list [data-id="sun"][data-move="-1"]').catch(() => {});
       check((await tileOrder()) === 'sun,wind,pressure,aqi,uv', `tiles can be hidden and reordered (${await tileOrder()})`);
+      // ---- Settings: forecast graph order, visibility and time period ----
+      const graphTitles = () => page.$$eval('#graph .mg-title', (els) => els.map((e) => e.textContent.split(' (')[0].trim()).join(','));
+      check((await graphTitles()) === 'Temperature,Precip,Wind,Pressure', 'default graph order');
+      for (let k = 0; k < 3; k++) await page.click('#graphs-list [data-id="pressure"][data-move="-1"]');
+      await page.click('#graphs-list label:has(input[data-id="wind"])');
+      check((await graphTitles()) === 'Pressure,Temperature,Precip' && await page.locator('#graph .mg-wind').count() === 0,
+        `graphs can be reordered and hidden (${await graphTitles()})`);
+      const graphInfo = () => page.evaluate(() => {
+        const sc = document.querySelector('#graph .mg-scroll');
+        return { hours: window.__wx.state.graph.hours, fits: sc.scrollWidth <= sc.clientWidth + 2 };
+      });
+      check((await graphInfo()).hours === 168, 'graph shows 7 days by default');
+      await page.click('#graph-days [data-days="2"]');
+      const g2 = await graphInfo();
+      check(g2.hours === 48 && g2.fits, `2-day period: 48 hours that fit on one screen (${g2.hours} h)`);
+      await page.click('#graph-days [data-days="1"]');
+      check((await graphInfo()).hours === 24, '1-day period: 24 hours');
+      seenDays.length = 0;
+      await page.click('#graph-days [data-days="14"]');
+      await page.waitForFunction(() => !window.__wx.state.loading);
+      check(seenDays.includes(14), `a 14-day period fetches 14 days of forecast (requested ${seenDays.join(', ') || 'nothing'})`);
+      check((await text(page, '#graph-days .is-on')).includes('14'), '14 days shows as selected');
+      await page.click('#graph-days [data-days="3"]');
+      for (const id of ['pressure', 'temp', 'precip']) await page.click(`#graphs-list label:has(input[data-id="${id}"])`);
+      check((await text(page, '#graph')).includes('All graphs are turned off'), 'turning off every graph explains how to get them back');
+      for (const id of ['pressure', 'temp', 'precip']) await page.click(`#graphs-list label:has(input[data-id="${id}"])`);
       await shot(page, 'settings');
       await page.click('#settings-done');
       // Settings are remembered
       await page.reload();
       await loaded(page);
-      check((await sectionOrder()) === 'daily,graph' && (await tileOrder()) === 'sun,wind,pressure,aqi,uv' && (await text(page, '.graph-card')).includes('Pressure (hPa)'),
+      check((await sectionOrder()) === 'daily,graph' && (await tileOrder()) === 'sun,wind,pressure,aqi,uv' && (await text(page, '.graph-card')).includes('Pressure (hPa)')
+        && (await graphTitles()) === 'Pressure,Temperature,Precip' && (await graphInfo()).hours === 72,
         'settings are remembered after reopening the app');
       await page.click('#settings-btn');
       await page.click('#settings-reset');
-      check((await sectionOrder()) === 'radar,graph,daily' && (await tileOrder()) === 'wind,humidity,pressure,aqi,uv,sun', 'Reset restores the default layout');
+      check((await sectionOrder()) === 'radar,graph,daily' && (await tileOrder()) === 'wind,humidity,pressure,aqi,uv,sun'
+        && (await graphTitles()) === 'Temperature,Precip,Wind,Pressure' && (await graphInfo()).hours === 168, 'Reset restores the default layout');
       check(await page.locator('.radar').count() === 1, 'radar comes back when shown again');
       await page.click('[data-preset="us"]');
       await page.click('#settings-done');

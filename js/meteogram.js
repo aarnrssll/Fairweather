@@ -96,7 +96,13 @@ function starPath(cx, cy, r) {
  * Render into `root`. Returns a controller with select(index) and destroy().
  * `model` is the combined weather model; `units` is { temp, wind, precip, pressure } (see format.js).
  */
-export function renderMeteogram(root, model, units, { now = Date.now() } = {}) {
+export const GRAPH_PANELS = ['temp', 'precip', 'wind', 'pressure'];
+
+/**
+ * Options: `panels` — which graphs to draw, in order (any of GRAPH_PANELS);
+ * `days` — how many days to show, starting at midnight today.
+ */
+export function renderMeteogram(root, model, units, { now = Date.now(), panels: order = GRAPH_PANELS, days = 7 } = {}) {
   const id = `mg${++uid}`;
   const tz = model.timezone;
   const U = unitLabels(units);
@@ -106,15 +112,16 @@ export function renderMeteogram(root, model, units, { now = Date.now() } = {}) {
   const start = model.daily[model.todayIdx]?.date ?? H.time[0];
   const i0 = Math.max(0, H.time.findIndex((t) => t >= start));
   const idx = [];
-  for (let i = i0; i < H.time.length; i++) idx.push(i);
+  for (let i = i0; i < H.time.length && idx.length < days * 24; i++) idx.push(i);
   const N = idx.length;
   const t0 = H.time[i0];
 
   const containerW = Math.max(300, root.clientWidth || 360);
   const visibleW = containerW - AXIS_W;
-  const hoursVisible = containerW < 600 ? 48 : containerW < 900 ? 72 : 120;
+  // About 2 days per screen on a phone in portrait, more when wider; a short period fits on one screen.
+  const hoursVisible = Math.min(containerW < 600 ? 48 : containerW < 900 ? 72 : 120, Math.max(N - 1, 1));
   const pxh = Math.max(4, visibleW / hoursVisible);
-  const W = Math.ceil(N * pxh);
+  const W = Math.ceil((N - 1) * pxh) + 1; // hour k sits at k * pxh, so the last hour is at (N - 1) * pxh
   const x = (t) => ((t - t0) / HOUR) * pxh;
   const xi = (k) => k * pxh; // position of hour k (k is the index within the window)
 
@@ -129,11 +136,23 @@ export function renderMeteogram(root, model, units, { now = Date.now() } = {}) {
     panels.push(p);
     return p;
   };
-  const pT = addPanel('temp', (yy) => ({ iconTop: yy, plotTop: yy + 26, bottom: yy + 26 + 118 }));
-  const pP = addPanel('precip', (yy) => ({ cloudTop: yy, cloudRow: 11, plotTop: yy + 33 + 6, bottom: yy + 33 + 6 + 66 }));
-  const pW = addPanel('wind', (yy) => ({ arrowTop: yy, plotTop: yy + 20, bottom: yy + 20 + 80 }));
-  const pB = addPanel('pressure', (yy) => ({ plotTop: yy, bottom: yy + 72 }));
+  const DEFS = {
+    temp: (yy) => ({ iconTop: yy, plotTop: yy + 26, bottom: yy + 26 + 118 }),
+    precip: (yy) => ({ cloudTop: yy, cloudRow: 11, plotTop: yy + 33 + 6, bottom: yy + 33 + 6 + 66 }),
+    wind: (yy) => ({ arrowTop: yy, plotTop: yy + 20, bottom: yy + 20 + 80 }),
+    pressure: (yy) => ({ plotTop: yy, bottom: yy + 72 }),
+  };
+  const P = {};
+  for (const key of order) if (DEFS[key] && !P[key]) P[key] = addPanel(key, DEFS[key]);
+  const pT = P.temp || null;
+  const pP = P.precip || null;
+  const pW = P.wind || null;
+  const pB = P.pressure || null;
   const totalH = y - 10 + BOTTOM_H;
+  if (!panels.length) {
+    root.innerHTML = '<p class="mg-empty">All graphs are turned off. You can turn them on in Settings.</p>';
+    return { select() {}, selected: 0, pxPerHour: pxh, hours: N, destroy() { root.innerHTML = ''; } };
+  }
 
   // ---- Values in display units ----
   const temp = idx.map((i) => convTemp(H.temp[i], units));
@@ -181,10 +200,13 @@ export function renderMeteogram(root, model, units, { now = Date.now() } = {}) {
 
   // Horizontal gridlines
   const grid = (p, ticks, yf) => ticks.map((v) => `<line class="mg-grid" x1="0" x2="${W}" y1="${f1(yf(v))}" y2="${f1(yf(v))}"/>`).join('');
-  g += grid(pT, tD.ticks, yT) + grid(pP, pD.ticks, yP) + grid(pW, wD.ticks, yW) + grid(pB, bD.ticks, yB);
+  if (pT) g += grid(pT, tD.ticks, yT);
+  if (pP) g += grid(pP, pD.ticks, yP);
+  if (pW) g += grid(pW, wD.ticks, yW);
+  if (pB) g += grid(pB, bD.ticks, yB);
   // Freezing line, slightly stronger
   const freeze = units.temp === 'F' ? 32 : 0;
-  if (freeze > tD.lo && freeze < tD.hi) g += `<line class="mg-freeze" x1="0" x2="${W}" y1="${f1(yT(freeze))}" y2="${f1(yT(freeze))}"/>`;
+  if (pT && freeze > tD.lo && freeze < tD.hi) g += `<line class="mg-freeze" x1="0" x2="${W}" y1="${f1(yT(freeze))}" y2="${f1(yT(freeze))}"/>`;
 
   // Midnight separators + day header
   const dayStarts = model.daily.filter((d) => d.date >= t0 - 1 && d.date < end);
@@ -210,92 +232,100 @@ export function renderMeteogram(root, model, units, { now = Date.now() } = {}) {
     }
   }
 
-  // ---- Temperature ----
-  const tLine = linePath(xs, temp.map((v) => (v == null ? null : yT(v))));
-  const gradId = `${id}-tg`;
-  let stops = '';
-  for (let s = 0; s <= 20; s++) {
-    const v = tD.lo + ((tD.hi - tD.lo) * s) / 20;
-    const vf = units.temp === 'F' ? v : v * 9 / 5 + 32;
-    stops += `<stop offset="${(s / 20).toFixed(3)}" stop-color="${tempColor(vf)}"/>`;
-  }
-  g += `<defs><linearGradient id="${gradId}" gradientUnits="userSpaceOnUse" x1="0" x2="0" y1="${pT.bottom}" y2="${pT.plotTop}">${stops}</linearGradient></defs>`;
-  if (tLine) {
-    const firstX = xs[0], lastX = xs[xs.length - 1];
-    g += `<path class="mg-temp-fill" d="${tLine}L${f1(lastX)} ${pT.bottom}L${f1(firstX)} ${pT.bottom}Z" fill="url(#${gradId})"/>`;
-    g += `<path class="mg-line mg-temp-line" d="${tLine}"/>`;
-  }
-  // Daily high / low labels
-  for (const d of dayStarts) {
-    let hiK = -1, loK = -1;
+  if (pT) {
+    // ---- Temperature ----
+    const tLine = linePath(xs, temp.map((v) => (v == null ? null : yT(v))));
+    const gradId = `${id}-tg`;
+    let stops = '';
+    for (let s = 0; s <= 20; s++) {
+      const v = tD.lo + ((tD.hi - tD.lo) * s) / 20;
+      const vf = units.temp === 'F' ? v : v * 9 / 5 + 32;
+      stops += `<stop offset="${(s / 20).toFixed(3)}" stop-color="${tempColor(vf)}"/>`;
+    }
+    g += `<defs><linearGradient id="${gradId}" gradientUnits="userSpaceOnUse" x1="0" x2="0" y1="${pT.bottom}" y2="${pT.plotTop}">${stops}</linearGradient></defs>`;
+    if (tLine) {
+      const firstX = xs[0], lastX = xs[xs.length - 1];
+      g += `<path class="mg-temp-fill" d="${tLine}L${f1(lastX)} ${pT.bottom}L${f1(firstX)} ${pT.bottom}Z" fill="url(#${gradId})"/>`;
+      g += `<path class="mg-line mg-temp-line" d="${tLine}"/>`;
+    }
+    // Daily high / low labels
+    for (const d of dayStarts) {
+      let hiK = -1, loK = -1;
+      for (let k = 0; k < N; k++) {
+        const t = H.time[idx[k]];
+        if (t < d.date || t >= d.date + 24 * HOUR || temp[k] == null) continue;
+        if (hiK < 0 || temp[k] > temp[hiK]) hiK = k;
+        if (loK < 0 || temp[k] < temp[loK]) loK = k;
+      }
+      const clampX = (v) => Math.min(Math.max(v, 12), W - 12);
+      if (hiK >= 0) g += `<text class="mg-hilo" x="${f1(clampX(xs[hiK]))}" y="${f1(yT(temp[hiK]) - 7)}" text-anchor="middle">${Math.round(temp[hiK])}</text>`;
+      if (loK >= 0 && loK !== hiK) g += `<text class="mg-hilo" x="${f1(clampX(xs[loK]))}" y="${f1(yT(temp[loK]) + 16)}" text-anchor="middle">${Math.round(temp[loK])}</text>`;
+    }
+    // Weather icons
+    const iconEvery = pxh * 3 >= 24 ? 3 : 6;
     for (let k = 0; k < N; k++) {
-      const t = H.time[idx[k]];
-      if (t < d.date || t >= d.date + 24 * HOUR || temp[k] == null) continue;
-      if (hiK < 0 || temp[k] > temp[hiK]) hiK = k;
-      if (loK < 0 || temp[k] < temp[loK]) loK = k;
+      const i = idx[k];
+      const hr = localHour(H.time[i], tz);
+      if (hr % iconEvery !== Math.floor(iconEvery / 2)) continue;
+      const size = 22;
+      g += weatherIconGroup(codeKind(H.code[i]), !!H.isDay[i], xs[k] - size / 2, pT.iconTop + 1, size);
     }
-    const clampX = (v) => Math.min(Math.max(v, 12), W - 12);
-    if (hiK >= 0) g += `<text class="mg-hilo" x="${f1(clampX(xs[hiK]))}" y="${f1(yT(temp[hiK]) - 7)}" text-anchor="middle">${Math.round(temp[hiK])}</text>`;
-    if (loK >= 0 && loK !== hiK) g += `<text class="mg-hilo" x="${f1(clampX(xs[loK]))}" y="${f1(yT(temp[loK]) + 16)}" text-anchor="middle">${Math.round(temp[loK])}</text>`;
-  }
-  // Weather icons
-  const iconEvery = pxh * 3 >= 24 ? 3 : 6;
-  for (let k = 0; k < N; k++) {
-    const i = idx[k];
-    const hr = localHour(H.time[i], tz);
-    if (hr % iconEvery !== Math.floor(iconEvery / 2)) continue;
-    const size = 22;
-    g += weatherIconGroup(codeKind(H.code[i]), !!H.isDay[i], xs[k] - size / 2, pT.iconTop + 1, size);
   }
 
-  // ---- Clouds (three rows) ----
-  const rows = [['cloudHigh', 0], ['cloudMid', 1], ['cloudLow', 2]];
-  for (const [key, r] of rows) {
-    const yy = pP.cloudTop + r * pP.cloudRow;
+  if (pP) {
+    // ---- Clouds (three rows) ----
+    const rows = [['cloudHigh', 0], ['cloudMid', 1], ['cloudLow', 2]];
+    for (const [key, r] of rows) {
+      const yy = pP.cloudTop + r * pP.cloudRow;
+      for (let k = 0; k < N; k++) {
+        const c = H[key][idx[k]];
+        if (!c || c < 5) continue;
+        g += `<rect class="mg-cloud" x="${f1((k - 0.5) * pxh)}" y="${yy}" width="${f1(pxh + 0.3)}" height="${pP.cloudRow - 1}" fill-opacity="${(0.12 + (c / 100) * 0.78).toFixed(2)}"/>`;
+      }
+    }
+    // ---- Precipitation bars (stacked: rain, showers, snow) ----
+    const barW = Math.max(1.5, pxh - 2);
+    let lastStarX = -99;
     for (let k = 0; k < N; k++) {
-      const c = H[key][idx[k]];
-      if (!c || c < 5) continue;
-      g += `<rect class="mg-cloud" x="${f1((k - 0.5) * pxh)}" y="${yy}" width="${f1(pxh + 0.3)}" height="${pP.cloudRow - 1}" fill-opacity="${(0.12 + (c / 100) * 0.78).toFixed(2)}"/>`;
-    }
-  }
-  // ---- Precipitation bars (stacked: rain, showers, snow) ----
-  const barW = Math.max(1.5, pxh - 2);
-  let lastStarX = -99;
-  for (let k = 0; k < N; k++) {
-    const segs = [['rain', rain[k]], ['showers', showers[k]], ['snow', snowW[k]]].filter((s) => s[1] > 0.0001);
-    if (!segs.length) continue;
-    // Precipitation is the total for the hour *ending* at this time, so draw it in the slot before.
-    const bx = (k - 1) * pxh + 1;
-    let base = pP.bottom;
-    segs.forEach(([cls, v], si) => {
-      const hpx = (v / pD.hi) * (pP.bottom - pP.plotTop);
-      const top = base - hpx;
-      const isTop = si === segs.length - 1;
-      g += isTop
-        ? `<path class="mg-bar mg-${cls}" d="${barPath(bx, top, barW, base, 2)}"/>`
-        : `<rect class="mg-bar mg-${cls}" x="${f1(bx)}" y="${f1(top)}" width="${f1(barW)}" height="${f1(hpx)}"/>`;
-      base = top - (hpx > 2.5 ? 2 : 0); // 2px surface gap between segments
-    });
-    if (snowW[k] > 0 && bx - lastStarX > 9) {
-      g += `<path class="mg-star" d="${starPath(bx + barW / 2, Math.max(pP.plotTop + 4, base - 5), 3.6)}"/>`;
-      lastStarX = bx;
+      const segs = [['rain', rain[k]], ['showers', showers[k]], ['snow', snowW[k]]].filter((s) => s[1] > 0.0001);
+      if (!segs.length) continue;
+      // Precipitation is the total for the hour *ending* at this time, so draw it in the slot before.
+      const bx = (k - 1) * pxh + 1;
+      let base = pP.bottom;
+      segs.forEach(([cls, v], si) => {
+        const hpx = (v / pD.hi) * (pP.bottom - pP.plotTop);
+        const top = base - hpx;
+        const isTop = si === segs.length - 1;
+        g += isTop
+          ? `<path class="mg-bar mg-${cls}" d="${barPath(bx, top, barW, base, 2)}"/>`
+          : `<rect class="mg-bar mg-${cls}" x="${f1(bx)}" y="${f1(top)}" width="${f1(barW)}" height="${f1(hpx)}"/>`;
+        base = top - (hpx > 2.5 ? 2 : 0); // 2px surface gap between segments
+      });
+      if (snowW[k] > 0 && bx - lastStarX > 9) {
+        g += `<path class="mg-star" d="${starPath(bx + barW / 2, Math.max(pP.plotTop + 4, base - 5), 3.6)}"/>`;
+        lastStarX = bx;
+      }
     }
   }
 
-  // ---- Wind ----
-  g += `<path class="mg-line mg-gust" d="${linePath(xs, gust.map((v) => (v == null ? null : yW(v))))}"/>`;
-  g += `<path class="mg-line mg-wind" d="${linePath(xs, wind.map((v) => (v == null ? null : yW(v))))}"/>`;
-  const arrowEvery = pxh * 3 >= 18 ? 3 : 6;
-  for (let k = 0; k < N; k++) {
-    const i = idx[k];
-    if (localHour(H.time[i], tz) % arrowEvery !== 0 || H.windDir[i] == null) continue;
-    const cx = xs[k], cy = pW.arrowTop + 9;
-    // Arrow points the way the wind is blowing (direction reported is where it comes from).
-    g += `<path class="mg-arrow" transform="translate(${f1(cx)} ${cy}) rotate(${Math.round(H.windDir[i] + 180)})" d="M0 -7L3.5 1H0.9V7H-0.9V1H-3.5Z"/>`;
+  if (pW) {
+    // ---- Wind ----
+    g += `<path class="mg-line mg-gust" d="${linePath(xs, gust.map((v) => (v == null ? null : yW(v))))}"/>`;
+    g += `<path class="mg-line mg-wind" d="${linePath(xs, wind.map((v) => (v == null ? null : yW(v))))}"/>`;
+    const arrowEvery = pxh * 3 >= 18 ? 3 : 6;
+    for (let k = 0; k < N; k++) {
+      const i = idx[k];
+      if (localHour(H.time[i], tz) % arrowEvery !== 0 || H.windDir[i] == null) continue;
+      const cx = xs[k], cy = pW.arrowTop + 9;
+      // Arrow points the way the wind is blowing (direction reported is where it comes from).
+      g += `<path class="mg-arrow" transform="translate(${f1(cx)} ${cy}) rotate(${Math.round(H.windDir[i] + 180)})" d="M0 -7L3.5 1H0.9V7H-0.9V1H-3.5Z"/>`;
+    }
   }
 
-  // ---- Pressure ----
-  g += `<path class="mg-line mg-press" d="${linePath(xs, press.map((v) => (v == null ? null : yB(v))))}"/>`;
+  if (pB) {
+    // ---- Pressure ----
+    g += `<path class="mg-line mg-press" d="${linePath(xs, press.map((v) => (v == null ? null : yB(v))))}"/>`;
+  }
 
   // Now marker
   if (now >= t0 && now <= end) {
@@ -313,22 +343,24 @@ export function renderMeteogram(root, model, units, { now = Date.now() } = {}) {
   // ---- Axis column ----
   let a = '';
   const axisLabels = (ticks, yf, fmt) => ticks.map((v) => `<text class="mg-tick" x="${AXIS_W - 6}" y="${f1(yf(v) + 3.5)}" text-anchor="end">${fmt(v)}</text>`).join('');
-  a += axisLabels(tD.ticks, yT, (v) => `${Math.round(v)}°`);
-  a += axisLabels(pD.ticks.filter((v) => v > 0 || pD.ticks.length < 3), yP, (v) => (units.precip === 'in' ? (v >= 1 ? v.toFixed(1) : v.toFixed(2).replace(/^0/, '')) : (v % 1 ? v.toFixed(1) : v)));
-  a += axisLabels(wD.ticks, yW, (v) => Math.round(v));
-  a += axisLabels(bD.ticks, yB, (v) => (units.pressure === 'inHg' ? v.toFixed(1) : Math.round(v)));
-  ['High', 'Mid', 'Low'].forEach((l, r) => {
+  if (pT) a += axisLabels(tD.ticks, yT, (v) => `${Math.round(v)}°`);
+  if (pP) a += axisLabels(pD.ticks.filter((v) => v > 0 || pD.ticks.length < 3), yP, (v) => (units.precip === 'in' ? (v >= 1 ? v.toFixed(1) : v.toFixed(2).replace(/^0/, '')) : (v % 1 ? v.toFixed(1) : v)));
+  if (pW) a += axisLabels(wD.ticks, yW, (v) => Math.round(v));
+  if (pB) a += axisLabels(bD.ticks, yB, (v) => (units.pressure === 'inHg' ? v.toFixed(1) : Math.round(v)));
+  if (pP) ['High', 'Mid', 'Low'].forEach((l, r) => {
     a += `<text class="mg-tick mg-cloud-label" x="${AXIS_W - 6}" y="${pP.cloudTop + r * pP.cloudRow + 8.5}" text-anchor="end">${l}</text>`;
   });
 
   // ---- Titles with legends (HTML, fixed over the scroll area) ----
   const sw = (cls) => `<span class="mg-sw ${cls}" aria-hidden="true"></span>`;
-  const titles = [
-    [pT, `Temperature (${U.temp})`],
-    [pP, `Precip (${U.precip}/h) <span class="mg-leg">${sw('sw-rain')}Rain ${sw('sw-showers')}Showers ${sw('sw-snow')}Snow</span>`],
-    [pW, `Wind (${U.wind}) <span class="mg-leg">${sw('sw-line sw-wind')}Speed ${sw('sw-line sw-gust')}Gusts</span>`],
-    [pB, `Pressure (${U.pressure})`],
-  ].map(([p, html]) => `<div class="mg-title" style="top:${p.titleTop}px">${html}</div>`).join('');
+  const titleHtml = {
+    temp: `Temperature (${U.temp})`,
+    precip: `Precip (${U.precip}/h) <span class="mg-leg">${sw('sw-rain')}Rain ${sw('sw-showers')}Showers ${sw('sw-snow')}Snow</span>`,
+    wind: `Wind (${U.wind}) <span class="mg-leg">${sw('sw-line sw-wind')}Speed ${sw('sw-line sw-gust')}Gusts</span>`,
+    pressure: `Pressure (${U.pressure})`,
+  };
+  // In display order, so screen readers read them top to bottom.
+  const titles = panels.map((p) => `<div class="mg-title" style="top:${p.titleTop}px">${titleHtml[p.key]}</div>`).join('');
 
   root.innerHTML = `
     <div class="mg-readout" id="${id}-readout" aria-live="polite"></div>
@@ -364,10 +396,10 @@ export function renderMeteogram(root, model, units, { now = Date.now() } = {}) {
     const line = sel.querySelector('.mg-cross');
     line.setAttribute('x1', f1(cx));
     line.setAttribute('x2', f1(cx));
-    setDot('.mg-dot-temp', k, temp[k], yT);
-    setDot('.mg-dot-wind', k, wind[k], yW);
-    setDot('.mg-dot-gust', k, gust[k], yW);
-    setDot('.mg-dot-press', k, press[k], yB);
+    setDot('.mg-dot-temp', k, pT ? temp[k] : null, yT);
+    setDot('.mg-dot-wind', k, pW ? wind[k] : null, yW);
+    setDot('.mg-dot-gust', k, pW ? gust[k] : null, yW);
+    setDot('.mg-dot-press', k, pB ? press[k] : null, yB);
 
     const t = H.time[i];
     const total = (H.precip[i] ?? 0);

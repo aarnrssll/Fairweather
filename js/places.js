@@ -95,6 +95,9 @@ export function setUnits(u) { write(K.units, normalizeUnits(u)); }
 
 // ---- Main-screen layout: order and visibility of sections and condition tiles ----
 export const SECTIONS = [['radar', 'Radar'], ['graph', 'Forecast graph'], ['daily', '7-day forecast']];
+export const GRAPHS = [['temp', 'Temperature'], ['precip', 'Precipitation & clouds'], ['wind', 'Wind'], ['pressure', 'Pressure']];
+export const GRAPH_DAYS = [1, 2, 3, 5, 7, 10, 14];
+const DEFAULT_GRAPH_DAYS = 7;
 export const TILES = [['wind', 'Wind'], ['humidity', 'Humidity'], ['pressure', 'Pressure'], ['aqi', 'Air quality'], ['uv', 'UV index'], ['sun', 'Sunrise & sunset']];
 
 function normalizeList(list, known) {
@@ -106,16 +109,17 @@ function normalizeList(list, known) {
   for (const id of ids) if (!out.some((x) => x.id === id)) out.push({ id, visible: true });
   return out;
 }
-export function defaultLayout() {
-  return { sections: normalizeList([], SECTIONS), tiles: normalizeList([], TILES) };
+function normalizeLayout(l = {}) {
+  return {
+    sections: normalizeList(l.sections, SECTIONS),
+    tiles: normalizeList(l.tiles, TILES),
+    graphs: normalizeList(l.graphs, GRAPHS),
+    graphDays: GRAPH_DAYS.includes(l.graphDays) ? l.graphDays : DEFAULT_GRAPH_DAYS,
+  };
 }
-export function getLayout() {
-  const l = read(K.layout, null) || {};
-  return { sections: normalizeList(l.sections, SECTIONS), tiles: normalizeList(l.tiles, TILES) };
-}
-export function setLayout(l) {
-  write(K.layout, { sections: normalizeList(l.sections, SECTIONS), tiles: normalizeList(l.tiles, TILES) });
-}
+export function defaultLayout() { return normalizeLayout(); }
+export function getLayout() { return normalizeLayout(read(K.layout, null) || {}); }
+export function setLayout(l) { write(K.layout, normalizeLayout(l)); }
 
 export function getSavedCurrentPlace() { return read(K.current, null); }
 
