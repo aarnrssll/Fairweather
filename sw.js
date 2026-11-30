@@ -20,6 +20,7 @@ const SHELL = [
   './js/theme.js',
   './js/gestures.js',
   './js/updates.js',
+  './js/install.js',
   './js/sections/alerts.js',
   './js/sections/now.js',
   './js/sections/daily.js',
