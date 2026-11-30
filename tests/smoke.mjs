@@ -70,6 +70,18 @@ async function routes(context, opt = {}) {
   });
   await context.route(/geocoding-api\.open-meteo\.com/, (route) => gate(route) || json(route, fx('geo-georgetown.json')));
   await context.route(/api\.bigdatacloud\.net/, (route) => gate(route) || json(route, fx('bdc-london.json')));
+  // Radar: frame lists from fixtures, every map/radar tile is a transparent pixel.
+  const PIXEL = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==', 'base64');
+  const png = (route) => route.fulfill({ status: 200, contentType: 'image/png', headers: { 'access-control-allow-origin': '*' }, body: PIXEL });
+  await context.route(/tile\.openstreetmap\.org|tilecache\.rainviewer\.com/, (route) => gate(route) || png(route));
+  await context.route(/opengeo\.ncep\.noaa\.gov/, (route) => {
+    if (gate(route)) return;
+    if (/GetCapabilities/i.test(route.request().url())) {
+      return route.fulfill({ status: 200, contentType: 'text/xml', headers: { 'access-control-allow-origin': '*' }, body: readFileSync(path.join(FIX, 'noaa-radar-capabilities.xml'), 'utf8') });
+    }
+    return png(route);
+  });
+  await context.route(/api\.rainviewer\.com/, (route) => gate(route) || json(route, fx('rainviewer-maps.json')));
   await context.route(/api\.weather\.gov/, (route) => {
     if (gate(route)) return;
     if (opt.nwsDown) return json(route, { title: 'Unexpected Problem' }, 500);
@@ -195,11 +207,42 @@ async function main() {
       check((await text(page, '.day-details >> nth=0')).includes('National Weather Service'), 'day details use NWS forecast text');
       check((await text(page, '.foot')).includes('National Weather Service'), 'footer credits NWS and Open-Meteo');
       await shot(page, 'us-light');
+      // Radar (NOAA for the lower 48)
+      await page.waitForFunction(() => !document.querySelector('.radar-play')?.disabled);
+      check((await text(page, '.leaflet-control-attribution')).includes('NOAA/NWS'), 'radar uses NOAA/NWS for a US place, with credit');
+      check(await page.locator('.radar-scale-noaa').count() === 1, 'radar legend matches NOAA colors');
+      const r0 = await page.evaluate(() => ({ max: Number(document.querySelector('.radar-slider').max), label: document.querySelector('.radar-time').textContent }));
+      check(r0.max >= 10 && r0.label.includes('latest'), `radar has ${r0.max + 1} frames and starts on the latest`);
+      await page.locator('.radar-card').scrollIntoViewIfNeeded();
+      await page.click('.radar-play');
+      await page.waitForTimeout(1300);
+      const r1 = await text(page, '.radar-time');
+      check(r1 !== r0.label, `radar loop plays (${r0.label} → ${r1})`);
+      await page.click('.radar-play');
+      await page.locator('.radar-slider').fill('3');
+      check(!(await text(page, '.radar-time')).includes('latest'), 'radar slider picks an earlier frame');
+      await page.click('.radar-expand');
+      check(await page.locator('.radar.is-full').count() === 1 && await page.evaluate(() => document.body.classList.contains('radar-full')), 'radar opens full screen');
+      const placeBefore = await text(page, '.loc-name');
+      await page.evaluate(() => {
+        const el = document.querySelector('.radar-map');
+        const mk = (x) => new Touch({ identifier: 3, target: el, clientX: x, clientY: 300 });
+        el.dispatchEvent(new TouchEvent('touchstart', { touches: [mk(300)], bubbles: true }));
+        el.dispatchEvent(new TouchEvent('touchmove', { touches: [mk(100)], bubbles: true }));
+        el.dispatchEvent(new TouchEvent('touchend', { touches: [], changedTouches: [mk(100)], bubbles: true }));
+      });
+      await page.waitForTimeout(150);
+      check((await text(page, '.loc-name')) === placeBefore, 'dragging the full-screen map doesn’t switch places');
+      await shot(page, 'radar-full');
+      await page.keyboard.press('Escape');
+      check(await page.locator('.radar.is-full').count() === 0, 'Escape closes full-screen radar');
+      await page.evaluate(() => { window.__radarNode = document.querySelector('.radar'); });
       // Units toggle
       await page.click('#units-btn');
       check((await text(page, '.graph-card')).includes('Pressure (hPa)'), 'units toggle switches pressure to hPa');
       check((await text(page, '.now-temp')).match(/^-?\d+°$/) && (await text(page, '#units-btn')) === '°C', 'units toggle switches to °C');
       check((await text(page, '.mg-readout')).includes('hPa'), 'graph readout follows units');
+      check(await page.evaluate(() => document.querySelector('.radar') === window.__radarNode), 'radar map is kept (not reloaded) when switching units');
       await page.click('#units-btn');
       check(errors.length === 0, `no page errors${errors.length ? `: ${errors.join(' | ')}` : ''}`);
       await context.close();
@@ -230,6 +273,8 @@ async function main() {
       check(!(await text(page, '.foot')).includes('National Weather Service'), 'no NWS credit outside the US');
       check(!(await text(page, '.foot')).includes('unavailable'), 'no "NWS unavailable" note outside the US');
       check(await page.locator('.mg-title').count() === 4, 'graph still has 4 panels');
+      await page.waitForFunction(() => !document.querySelector('.radar-play')?.disabled);
+      check((await text(page, '.leaflet-control-attribution')).includes('RainViewer'), 'radar uses RainViewer outside the US, with credit');
       check(errors.length === 0, 'no page errors');
       await context.close();
     }

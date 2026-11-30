@@ -2,7 +2,7 @@
 // Weather data is cached by the app itself (localStorage), so other sites pass straight through.
 // Bump VERSION when releasing changes; the new files then replace the old on the next launch.
 
-const VERSION = 'wx-v1';
+const VERSION = 'wx-v2';
 const SHELL = [
   './',
   './index.html',
@@ -17,6 +17,9 @@ const SHELL = [
   './js/locations-sheet.js',
   './js/sources/openmeteo.js',
   './js/sources/nws.js',
+  './js/radar.js',
+  './vendor/leaflet/leaflet.js',
+  './vendor/leaflet/leaflet.css',
   './icons/icon-192.png',
   './icons/apple-touch-icon.png',
 ];

@@ -27,4 +27,8 @@ curl -sf --max-time 30 --retry 3 --retry-all-errors "$AQ&latitude=51.5074&longit
 # Search and reverse geocoding
 curl -sf --max-time 30 --retry 3 --retry-all-errors "https://geocoding-api.open-meteo.com/v1/search?name=Georgetown&count=15&language=en&format=json" -o geo-georgetown.json
 curl -sf --max-time 30 --retry 3 --retry-all-errors "https://api.bigdatacloud.net/data/reverse-geocode-client?latitude=51.5074&longitude=-0.1278&localityLanguage=en" -o bdc-london.json
+
+# Radar frame lists
+curl -sf --max-time 40 --retry 3 --retry-all-errors "https://opengeo.ncep.noaa.gov/geoserver/conus/conus_bref_qcd/ows?service=WMS&request=GetCapabilities&version=1.3.0" -o noaa-radar-capabilities.xml
+curl -sf --max-time 30 --retry 3 --retry-all-errors "https://api.rainviewer.com/public/weather-maps.json" -o rainviewer-maps.json
 echo "Recorded fixtures in $(pwd)"
