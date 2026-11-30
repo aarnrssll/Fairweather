@@ -151,6 +151,13 @@ async function newPage(browser, { seed, geo, colorScheme = 'light', sw = false, 
 const shot = async (page, name) => { if (SHOTS) await page.screenshot({ path: path.join(SHOTS, `${name}.png`), fullPage: true }); };
 const text = (page, sel) => page.locator(sel).first().innerText();
 const loaded = (page) => page.waitForSelector('.now-temp', { timeout: 10000 });
+/**
+ * Wait until the status line contains `part`. The app briefly shows "Updating…" while it tries to
+ * refresh, so reading the status right after a reload or a switch can catch that instead.
+ */
+const statusSays = (page, part) => page.waitForFunction(
+  (p) => document.querySelector('#status .status')?.textContent.includes(p), part, { timeout: 10000 },
+).then(() => true, () => false);
 /** Open Settings, read the About section, close Settings again. */
 async function about(page) {
   await page.click('#settings-btn');
@@ -602,7 +609,7 @@ async function main() {
       await context.clock.setSystemTime(NOW + 3 * 3600e3);
       await page.reload();
       await loaded(page);
-      await page.waitForSelector('.status');
+      await statusSays(page, 'No connection');
       check((await text(page, '.status')).includes('No connection · showing weather saved 3 hr ago'), `status explains it's saved data (${await text(page, '.status')})`);
       check((await about(page)).includes('Forecast for this hour'), 'current conditions switch to the forecast for this hour when the saved reading is old');
       const nowT = await page.evaluate(() => {
@@ -620,7 +627,7 @@ async function main() {
       await page.keyboard.press('ArrowRight');
       await page.waitForFunction(() => document.querySelector('.loc-name')?.textContent.startsWith('London'));
       await loaded(page);
-      check(await page.locator('.now-temp').count() === 1 && (await text(page, '.status')).includes('No connection'), 'the background-saved favorite opens with no connection');
+      check(await page.locator('.now-temp').count() === 1 && await statusSays(page, 'No connection'), 'the background-saved favorite opens with no connection');
 
       // Locations list shows temperatures from saved data
       await page.click('#loc-btn');
