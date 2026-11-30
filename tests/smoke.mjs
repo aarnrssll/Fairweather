@@ -424,13 +424,15 @@ async function main() {
     // 2. Non-US place
     console.log('Non-US place (Open-Meteo only)');
     {
-      const { page, errors, context } = await newPage(browser, { seed: { 'wx.last': { type: 'place', place: LONDON }, 'wx.units': 'metric',
+      const { page, errors, context } = await newPage(browser, { seed: { 'wx.last': { type: 'place', place: LONDON }, 'wx.units': 'metric', 'wx.theme': 'graphite',
         'wx.layout': { graphs: [{ id: 'temp', visible: true }, { id: 'precip', visible: true }, { id: 'wind', visible: true }, { id: 'pressure', visible: true }] } } });
       await page.goto(BASE);
       await loaded(page);
       await page.waitForFunction(() => window.__wx.state.model);
       check((await text(page, '.loc-name')) === 'London, United Kingdom', 'header shows "London, United Kingdom"');
       check((await text(page, '.graph-card')).includes('Temperature (°C)') && (await text(page, '.graph-card')).includes('Pressure (hPa)'), 'an older saved "metric" setting carries over');
+      check(await page.evaluate(() => document.documentElement.dataset.theme) === 'dark' && await page.evaluate(() => JSON.parse(localStorage.getItem('wx.theme'))) === 'dark',
+        'a removed dark theme (Graphite) becomes Dark');
       check((await about(page)).includes('Model estimate (Open-Meteo)'), 'current conditions from Open-Meteo (shown in About)');
       check(!(await text(page, '.foot')).includes('unavailable'), 'no "NWS unavailable" note outside the US');
       check(await page.locator('.mg-title').count() === 4, 'graph still has 4 panels (new graphs stay off for an older saved layout)');
@@ -662,30 +664,31 @@ async function main() {
       await page.goto(BASE);
       await loaded(page);
       const bg = await page.evaluate(() => getComputedStyle(document.body).backgroundColor);
-      check(bg === 'rgb(11, 11, 11)', 'dark mode page background');
+      check(bg === 'rgb(10, 17, 32)', 'dark mode page background (Midnight)');
       await shot(page, 'us-dark');
-      // ---- Themes ----
+      // ---- Appearance: Automatic / Light (Ocean) / Dark (Midnight) ----
       const bodyBg = () => page.evaluate(() => getComputedStyle(document.body).backgroundColor);
+      check((await bodyBg()) === 'rgb(10, 17, 32)', 'Automatic with the phone in dark mode uses the Midnight colors');
       await page.click('#settings-btn');
       await page.waitForSelector('#settings.is-open');
-      check(await page.locator('#theme-grid .theme-opt').count() === 7 && await page.locator('#theme-grid [data-theme-id="auto"].is-on').count() === 1,
-        'Appearance offers Automatic + 6 themes, Automatic selected');
-      await page.click('[data-theme-id="ocean"]');
-      check((await bodyBg()) === 'rgb(234, 242, 248)', 'a light theme (Ocean) applies even with the phone in dark mode');
-      check(await page.evaluate(() => document.querySelector('meta[name="theme-color"]').content) === '#eaf2f8', 'status bar color follows the theme');
-      check(await page.locator('.radar.is-dark').count() === 0, 'radar map is light in a light theme');
-      await page.click('[data-theme-id="graphite"]');
-      check((await bodyBg()) === 'rgb(0, 0, 0)' && await page.locator('.radar.is-dark').count() === 1, 'a dark theme (Graphite) applies and darkens the radar map');
+      const opts = await page.$$eval('#theme-grid .theme-opt', (els) => els.map((e) => e.textContent.trim()));
+      check(opts.join(',') === 'Automatic,Light,Dark' && await page.locator('#theme-grid [data-theme-id="auto"].is-on').count() === 1,
+        `Appearance offers Automatic, Light and Dark (${opts.join(', ')})`);
+      await page.click('[data-theme-id="light"]');
+      check((await bodyBg()) === 'rgb(234, 242, 248)', 'Light uses the Ocean colors, even with the phone in dark mode');
+      check(await page.evaluate(() => document.querySelector('meta[name="theme-color"]').content) === '#eaf2f8', 'status bar color follows Light');
+      check(await page.locator('.radar.is-dark').count() === 0, 'radar map is light in Light');
+      await page.click('[data-theme-id="dark"]');
+      check((await bodyBg()) === 'rgb(10, 17, 32)' && await page.locator('.radar.is-dark').count() === 1, 'Dark uses the Midnight colors and darkens the radar map');
       const chip = await page.evaluate(() => { const c = document.querySelector('[data-preset].is-on'); return c ? getComputedStyle(c).color : null; });
-      check(chip === 'rgb(26, 18, 0)', 'buttons on the amber accent use dark text');
-      await page.click('[data-theme-id="midnight"]');
+      check(chip === 'rgb(6, 18, 31)', 'buttons on the light-blue accent use dark text');
       await page.click('#settings-done');
       await page.reload();
       await loaded(page);
-      check(await page.evaluate(() => document.documentElement.dataset.theme) === 'midnight' && (await bodyBg()) === 'rgb(10, 17, 32)', 'theme is remembered after reopening the app');
+      check(await page.evaluate(() => document.documentElement.dataset.theme) === 'dark', 'appearance is remembered after reopening the app');
       await page.click('#settings-btn');
       await page.click('[data-theme-id="auto"]');
-      check((await bodyBg()) === 'rgb(11, 11, 11)' && !(await page.evaluate(() => document.documentElement.dataset.theme)), 'Automatic goes back to the phone’s light/dark setting');
+      check(!(await page.evaluate(() => document.documentElement.dataset.theme)), 'Automatic follows the phone again');
       await page.click('#settings-done');
       const man = await page.evaluate(async () => (await fetch('manifest.webmanifest')).json());
       check(man.display === 'standalone' && man.icons.length === 3, 'manifest is standalone with icons');

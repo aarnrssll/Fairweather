@@ -1,16 +1,19 @@
+/* Colors. Light = "Ocean", dark = "Midnight". Settings → Appearance picks Automatic (follow the phone),
+   Light (data-theme="light") or Dark (data-theme="dark"). */
 :root {
   color-scheme: light;
-  --page: #f4f6f9;
+  --page: #eaf2f8;
   --surface-1: #ffffff;
-  --surface-2: #eef1f5;
-  --text-primary: #191919;
-  --text-secondary: #666666;
-  --border: rgba(11, 11, 11, 0.10);
-  --grid: #e7e7e7;
-  --axis: #c2c2c2;
-  --accent: #1b64be;
-  --day-wash: rgba(242, 166, 0, 0.07);
-  --cloud-ink: #5b6472;
+  --surface-2: #e3edf5;
+  --text-primary: #0f2233;
+  --text-secondary: #4f6577;
+  --border: rgba(15, 34, 51, 0.10);
+  --grid: #e1e9f0;
+  --axis: #b4c4d2;
+  --accent: #0a6aa6;
+  --on-accent: #ffffff;
+  --day-wash: rgba(255, 196, 0, 0.08);
+  --cloud-ink: #4f6577;
   /* series (categorical slots: 1 blue, 2 orange, 3 aqua, 6 green, 7 violet) */
   --series-rain: #257de0;
   --series-showers: #00b894;
@@ -18,70 +21,81 @@
   --series-wind: #257de0;
   --series-gust: #f47230;
   --series-press: #008a17;
-  --temp-line: #191919;
+  --series-humidity: #00b894;
+  --series-uv: #6a4ce2;
+  --temp-line: #0f2233;
   --temp-fill-opacity: 0.6;
+  --icon-cloud: #e1ebf4;
+  --icon-cloud-stroke: #7d93a8;
+  --icon-snow: #5f7896;
   /* status */
   --good: #0aac23;
   --warning: #fbb315;
   --serious: #f18a59;
   --critical: #dc3c3d;
-  --icon-cloud: #e3e8ef;
-  --icon-cloud-stroke: #8592a6;
-  --icon-snow: #6a7da0;
+  --extreme: #9b4dca;
   --radius: 16px;
   --font: system-ui, -apple-system, "Segoe UI", sans-serif;
 }
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
     color-scheme: dark;
-    --page: #0b0b0b;
-    --surface-1: #191919;
-    --surface-2: #242424;
-    --text-primary: #efefef;
-    --text-secondary: #9c9c9c;
-    --border: rgba(255, 255, 255, 0.10);
-    --grid: #303030;
-    --axis: #474747;
-    --accent: #519ced;
+    --page: #0a1120;
+    --surface-1: #121b2d;
+    --surface-2: #1b2539;
+    --text-primary: #e6edf7;
+    --text-secondary: #93a3ba;
+    --border: rgba(255, 255, 255, 0.09);
+    --grid: #24304a;
+    --axis: #3a4864;
+    --accent: #5aa9ff;
+    --on-accent: #06121f;
     --day-wash: rgba(255, 214, 102, 0.06);
-    --cloud-ink: #b9c2cf;
+    --cloud-ink: #a9b8cf;
+    /* series (categorical slots: 1 blue, 2 orange, 3 aqua, 6 green, 7 violet) */
     --series-rain: #338ced;
     --series-showers: #00a888;
     --series-snow: #9887ef;
     --series-wind: #338ced;
     --series-gust: #e76624;
     --series-press: #0aac23;
-    --temp-line: #efefef;
+    --series-humidity: #00a888;
+    --series-uv: #9887ef;
+    --temp-line: #e6edf7;
     --temp-fill-opacity: 0.45;
-    --icon-cloud: #3a404a;
-    --icon-cloud-stroke: #9aa5b5;
-    --icon-snow: #b9c6dd;
+    --icon-cloud: #2c3850;
+    --icon-cloud-stroke: #8fa1bd;
+    --icon-snow: #b3c3e0;
   }
 }
 :root[data-theme="dark"] {
   color-scheme: dark;
-  --page: #0b0b0b;
-  --surface-1: #191919;
-  --surface-2: #242424;
-  --text-primary: #efefef;
-  --text-secondary: #9c9c9c;
-  --border: rgba(255, 255, 255, 0.10);
-  --grid: #303030;
-  --axis: #474747;
-  --accent: #519ced;
+  --page: #0a1120;
+  --surface-1: #121b2d;
+  --surface-2: #1b2539;
+  --text-primary: #e6edf7;
+  --text-secondary: #93a3ba;
+  --border: rgba(255, 255, 255, 0.09);
+  --grid: #24304a;
+  --axis: #3a4864;
+  --accent: #5aa9ff;
+  --on-accent: #06121f;
   --day-wash: rgba(255, 214, 102, 0.06);
-  --cloud-ink: #b9c2cf;
+  --cloud-ink: #a9b8cf;
+  /* series (categorical slots: 1 blue, 2 orange, 3 aqua, 6 green, 7 violet) */
   --series-rain: #338ced;
   --series-showers: #00a888;
   --series-snow: #9887ef;
   --series-wind: #338ced;
   --series-gust: #e76624;
   --series-press: #0aac23;
-  --temp-line: #efefef;
+  --series-humidity: #00a888;
+  --series-uv: #9887ef;
+  --temp-line: #e6edf7;
   --temp-fill-opacity: 0.45;
-  --icon-cloud: #3a404a;
-  --icon-cloud-stroke: #9aa5b5;
-  --icon-snow: #b9c6dd;
+  --icon-cloud: #2c3850;
+  --icon-cloud-stroke: #8fa1bd;
+  --icon-snow: #b3c3e0;
 }
 
 * { box-sizing: border-box; }
@@ -437,9 +451,6 @@ body.radar-full { overflow: hidden; }
 .mg-empty { margin: 0 16px; color: var(--text-secondary); font-size: 14px; }
 
 /* Extra graphs: feels like, humidity, UV, chance of precipitation */
-:root { --series-humidity: #00b894; --series-uv: #6a4ce2; --extreme: #9b4dca; }
-@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --series-humidity: #00a888; --series-uv: #9887ef; } }
-:root[data-theme="dark"] { --series-humidity: #00a888; --series-uv: #9887ef; }
 .mg-feels { stroke: var(--text-secondary); stroke-width: 1.5; stroke-dasharray: 5 4; }
 .mg-humidity { stroke: var(--series-humidity); }
 .mg-uv { stroke: var(--series-uv); }
@@ -457,83 +468,9 @@ body.radar-full { overflow: hidden; }
 .sw-feels { background: none; border-top: 2px dashed var(--text-secondary); height: 0 !important; vertical-align: 3px !important; }
 .extra-title { white-space: normal; font-weight: 500; }
 
-/* ---------- Themes (Settings → Appearance). "Automatic" uses the light/dark tokens above. ---------- */
-:root { --on-accent: #ffffff; }
-:root[data-theme="ocean"] {
-  color-scheme: light;
-  --page: #eaf2f8; --surface-1: #ffffff; --surface-2: #e3edf5;
-  --text-primary: #0f2233; --text-secondary: #4f6577; --border: rgba(15, 34, 51, 0.10);
-  --grid: #e1e9f0; --axis: #b4c4d2; --accent: #0a6aa6; --on-accent: #ffffff;
-  --day-wash: rgba(255, 196, 0, 0.08); --cloud-ink: #4f6577;
-  --series-rain: #257de0; --series-showers: #00b894; --series-snow: #6a4ce2;
-  --series-wind: #257de0; --series-gust: #f47230; --series-press: #008a17;
-  --series-humidity: #00b894; --series-uv: #6a4ce2;
-  --temp-line: #0f2233; --temp-fill-opacity: 0.6;
-  --icon-cloud: #e1ebf4; --icon-cloud-stroke: #7d93a8; --icon-snow: #5f7896;
-}
-:root[data-theme="forest"] {
-  color-scheme: light;
-  --page: #eef3ec; --surface-1: #fbfdf9; --surface-2: #e6eee2;
-  --text-primary: #1c2a1f; --text-secondary: #56685a; --border: rgba(28, 42, 31, 0.11);
-  --grid: #e2e9de; --axis: #b7c4b2; --accent: #2e7a4b; --on-accent: #ffffff;
-  --day-wash: rgba(242, 170, 0, 0.08); --cloud-ink: #56685a;
-  --series-rain: #257de0; --series-showers: #00b894; --series-snow: #6a4ce2;
-  --series-wind: #257de0; --series-gust: #f47230; --series-press: #008a17;
-  --series-humidity: #00b894; --series-uv: #6a4ce2;
-  --temp-line: #1c2a1f; --temp-fill-opacity: 0.6;
-  --icon-cloud: #e5ece1; --icon-cloud-stroke: #84957f; --icon-snow: #6b7f8f;
-}
-:root[data-theme="sunset"] {
-  color-scheme: light;
-  --page: #fbf1e8; --surface-1: #fffaf5; --surface-2: #f6e8dc;
-  --text-primary: #2b1c14; --text-secondary: #6e5547; --border: rgba(43, 28, 20, 0.10);
-  --grid: #f0e2d6; --axis: #d2bba9; --accent: #b8501f; --on-accent: #ffffff;
-  --day-wash: rgba(255, 170, 0, 0.09); --cloud-ink: #6e5547;
-  --series-rain: #257de0; --series-showers: #00b894; --series-snow: #6a4ce2;
-  --series-wind: #257de0; --series-gust: #f47230; --series-press: #008a17;
-  --series-humidity: #00b894; --series-uv: #6a4ce2;
-  --temp-line: #2b1c14; --temp-fill-opacity: 0.6;
-  --icon-cloud: #f3e6db; --icon-cloud-stroke: #a08a7b; --icon-snow: #7d7a96;
-}
-:root[data-theme="midnight"] {
-  color-scheme: dark;
-  --page: #0a1120; --surface-1: #121b2d; --surface-2: #1b2539;
-  --text-primary: #e6edf7; --text-secondary: #93a3ba; --border: rgba(255, 255, 255, 0.09);
-  --grid: #24304a; --axis: #3a4864; --accent: #5aa9ff; --on-accent: #06121f;
-  --day-wash: rgba(255, 214, 102, 0.06); --cloud-ink: #a9b8cf;
-  --series-rain: #338ced; --series-showers: #00a888; --series-snow: #9887ef;
-  --series-wind: #338ced; --series-gust: #e76624; --series-press: #0aac23;
-  --series-humidity: #00a888; --series-uv: #9887ef;
-  --temp-line: #e6edf7; --temp-fill-opacity: 0.45;
-  --icon-cloud: #2c3850; --icon-cloud-stroke: #8fa1bd; --icon-snow: #b3c3e0;
-}
-:root[data-theme="graphite"] {
-  color-scheme: dark;
-  --page: #000000; --surface-1: #111111; --surface-2: #1c1c1c;
-  --text-primary: #f4f4f4; --text-secondary: #a3a3a3; --border: rgba(255, 255, 255, 0.10);
-  --grid: #2a2a2a; --axis: #444444; --accent: #ffb020; --on-accent: #1a1200;
-  --day-wash: rgba(255, 214, 102, 0.05); --cloud-ink: #bdbdbd;
-  --series-rain: #338ced; --series-showers: #00a888; --series-snow: #9887ef;
-  --series-wind: #338ced; --series-gust: #e76624; --series-press: #0aac23;
-  --series-humidity: #00a888; --series-uv: #9887ef;
-  --temp-line: #f4f4f4; --temp-fill-opacity: 0.45;
-  --icon-cloud: #333333; --icon-cloud-stroke: #9a9a9a; --icon-snow: #c4c4c4;
-}
-:root[data-theme="dusk"] {
-  color-scheme: dark;
-  --page: #140f1c; --surface-1: #1f1829; --surface-2: #2a2136;
-  --text-primary: #efe9fa; --text-secondary: #a99bbd; --border: rgba(255, 255, 255, 0.09);
-  --grid: #342a43; --axis: #4d405f; --accent: #b69cff; --on-accent: #1a1028;
-  --day-wash: rgba(255, 200, 120, 0.06); --cloud-ink: #c2b5d6;
-  --series-rain: #338ced; --series-showers: #00a888; --series-snow: #9887ef;
-  --series-wind: #338ced; --series-gust: #e76624; --series-press: #0aac23;
-  --series-humidity: #00a888; --series-uv: #9887ef;
-  --temp-line: #efe9fa; --temp-fill-opacity: 0.45;
-  --icon-cloud: #3a3047; --icon-cloud-stroke: #a597ba; --icon-snow: #cfc4e4;
-}
 
 /* Theme picker */
-.theme-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-bottom: 12px; }
+.theme-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-bottom: 12px; }
 .theme-opt {
   display: grid; justify-items: center; gap: 6px; padding: 8px 4px; cursor: pointer;
   background: var(--surface-1); border: 1px solid var(--border); border-radius: 14px; color: var(--text-primary);
