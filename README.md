@@ -1,4 +1,6 @@
-# The-App: Weather
+# Fairweather
+
+A weather app built to avoid expensive subscriptions and to have the features I wanted.
 
 A weather app for iPhone that installs from Safari, with no App Store needed. It's a web app (PWA), so it
 works on any phone or computer, opens full-screen from the Home Screen, and keeps working offline with the
@@ -101,3 +103,4 @@ example a new tile or graph that saved layouts should get), raise `SETTINGS_VERS
 | `js/settings-sheet.js` | Settings: units, section and tile order/visibility |
 | `js/format.js`, `js/icons.js` | Units, formatting, weather icons |
 | `sw.js` | Service worker (offline app shell) |
+| `tools/make-icons.mjs` | Draws the app icon at every size (`node tools/make-icons.mjs icons`) |
