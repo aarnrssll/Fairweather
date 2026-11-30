@@ -106,7 +106,7 @@ export const GRAPHS = [
 export const GRAPH_EXTRAS = [['feels', 'Feels like on the Temperature graph'], ['pop', 'Chance of precipitation on the Precipitation graph']];
 export const GRAPH_DAYS = [1, 2, 3, 5, 7, 10, 14];
 const DEFAULT_GRAPH_DAYS = 7;
-export const TILES = [['wind', 'Wind'], ['humidity', 'Humidity'], ['pressure', 'Pressure'], ['aqi', 'Air quality'], ['uv', 'UV index'], ['sun', 'Sunrise & sunset']];
+export const TILES = [['wind', 'Wind'], ['humidity', 'Humidity'], ['pressure', 'Pressure'], ['aqi', 'Air quality'], ['uv', 'UV index'], ['sun', 'Sunrise & sunset'], ['moon', 'Moon']];
 
 function normalizeList(list, known) {
   const ids = known.map(([id]) => id);

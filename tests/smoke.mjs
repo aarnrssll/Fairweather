@@ -231,6 +231,28 @@ async function main() {
       check(ro.includes(expTemp) && ro.includes(expP), `tapping the graph shows that hour's values (${expTemp}, ${expP})${ro.includes(expTemp) && ro.includes(expP) ? '' : ` — got: ${ro.replace(/\s+/g, ' ')}`}`);
       await page.click('.day-row >> nth=0');
       check((await text(page, '.day-details >> nth=0')).includes('National Weather Service'), 'day details use NWS forecast text');
+      // ---- Moon ----
+      const moonTile = await text(page, '[data-tile="moon"]');
+      const pct = Number(moonTile.match(/(\d+)%\s*lit/)?.[1]);
+      check(moonTile.includes('Waning gibbous') && pct >= 60 && pct <= 66 && /↑\s*(\d|–)/.test(moonTile) && /↓\s*(\d|–)/.test(moonTile),
+        `Moon tile shows phase, % lit and rise/set (${moonTile.replace(/\s+/g, ' ').trim()})`);
+      check(await page.locator('.day-moonicon').count() === 7, '7-day list shows a moon for each day');
+      const dayMoons = await page.$$eval('.day-moonicon svg', (els) => els.map((e) => e.getAttribute('aria-label')));
+      check(dayMoons.every((l) => /^Moon: (Waxing|Waning|Full|New|First|Last)[a-z ]*, \d+% lit$/.test(l)) && !dayMoons.join(' ').match(/↑|rise|set/i),
+        `each day's moon has its phase and % lit, without rise/set times (${dayMoons[0]} … ${dayMoons[6]})`);
+      check((await text(page, '.day-details >> nth=0')).includes('Moon: Waning gibbous'), 'day details include the moon phase');
+      const dayPhases = await page.$$eval('.day-moonicon .moon', (els) => els.map((e) => Number(e.dataset.phase)));
+      const fixturePhases = omUS.daily.moon_phase.slice(1, 8);
+      check(dayPhases.every((p, k) => Math.abs(p - fixturePhases[k]) < 0.005), `day moons match Open-Meteo's phases (${dayPhases.map((p) => p.toFixed(2)).join(', ')})`);
+      const nightMoons = await page.$$eval('#graph .mg-plot .moon', (els) => els.map((e) => Number(e.dataset.phase)));
+      check(nightMoons.length > 0 && nightMoons.every((p) => p > 0.6 && p < 0.95) && nightMoons.every((p, k) => k === 0 || p >= nightMoons[k - 1] - 0.001),
+        `night icons on the graph use the actual phase (${nightMoons.length} moons, ${nightMoons[0]?.toFixed(2)} → ${nightMoons.at(-1)?.toFixed(2)})`);
+      const flip = await page.evaluate(async () => {
+        const { moonIcon } = await import('./js/icons.js');
+        const sweep = (svg) => svg.match(/A10 10 0 0 (\d)/)[1];
+        return { north: sweep(moonIcon({ phase: 0.3, south: false })), south: sweep(moonIcon({ phase: 0.3, south: true })) };
+      });
+      check(flip.north === '1' && flip.south === '0', 'the lit side flips for the southern hemisphere');
       check(ab.includes('Open-Meteo.com') && ab.includes('CC BY 4.0') && ab.includes('National Weather Service') && ab.includes('RainViewer') && ab.includes('OpenStreetMap'), 'About credits all data sources');
       check(/App version \S+/.test(ab), 'About shows the app version');
       check(!(await text(page, '.foot')).includes('App version') && !(await text(page, '.foot')).includes('Weather data by'), 'version and credits are no longer in the footer');
@@ -296,10 +318,10 @@ async function main() {
       check((await sectionOrder()) === 'daily,graph' && await page.locator('.radar').count() === 0, 'a section can be hidden (radar removed)');
       // ---- Settings: condition tiles ----
       const tileOrder = () => page.$$eval('#content [data-tile]', (els) => els.map((e) => e.dataset.tile).join(','));
-      check((await tileOrder()) === 'wind,humidity,pressure,aqi,uv,sun', 'default tile order');
+      check((await tileOrder()) === 'wind,humidity,pressure,aqi,uv,sun,moon', 'default tile order');
       await page.click('#tiles-list label:has(input[data-id="humidity"])');
       for (let k = 0; k < 5; k++) await page.click('#tiles-list [data-id="sun"][data-move="-1"]').catch(() => {});
-      check((await tileOrder()) === 'sun,wind,pressure,aqi,uv', `tiles can be hidden and reordered (${await tileOrder()})`);
+      check((await tileOrder()) === 'sun,wind,pressure,aqi,uv,moon', `tiles can be hidden and reordered (${await tileOrder()})`);
       // ---- Settings: forecast graph order, visibility and time period ----
       const graphTitles = () => page.$$eval('#graph .mg-title', (els) => els.map((e) => e.firstChild.textContent.split(' (')[0].trim()).join(','));
       check((await graphTitles()) === 'Temperature,Precip,Wind,Pressure', 'default graph order');
@@ -372,12 +394,12 @@ async function main() {
       // Settings are remembered
       await page.reload();
       await loaded(page);
-      check((await sectionOrder()) === 'daily,graph' && (await tileOrder()) === 'sun,wind,pressure,aqi,uv' && (await text(page, '.graph-card')).includes('Pressure (hPa)')
+      check((await sectionOrder()) === 'daily,graph' && (await tileOrder()) === 'sun,wind,pressure,aqi,uv,moon' && (await text(page, '.graph-card')).includes('Pressure (hPa)')
         && (await graphTitles()) === 'Pressure,Temperature,Precip' && (await graphInfo()).hours === 72,
         'settings are remembered after reopening the app');
       await page.click('#settings-btn');
       await page.click('#settings-reset');
-      check((await sectionOrder()) === 'radar,graph,daily' && (await tileOrder()) === 'wind,humidity,pressure,aqi,uv,sun'
+      check((await sectionOrder()) === 'radar,graph,daily' && (await tileOrder()) === 'wind,humidity,pressure,aqi,uv,sun,moon'
         && (await graphTitles()) === 'Temperature,Precip,Wind,Pressure' && (await graphInfo()).hours === 168, 'Reset restores the default layout');
       check(await page.locator('.radar').count() === 1, 'radar comes back when shown again');
       await page.click('[data-preset="us"]');

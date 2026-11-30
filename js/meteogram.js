@@ -8,6 +8,7 @@ import {
   fmtTemp, fmtWind, fmtPrecip, fmtPressure, fmtSnow, uvCategory,
 } from './format.js';
 import { weatherIconGroup } from './icons.js';
+import { moonFor } from './moon.js';
 
 const AXIS_W = 46;
 const HEADER_H = 40;
@@ -293,7 +294,7 @@ export function renderMeteogram(root, model, units, { now = Date.now(), panels: 
       const hr = localHour(H.time[i], tz);
       if (hr % iconEvery !== Math.floor(iconEvery / 2)) continue;
       const size = 22;
-      g += weatherIconGroup(codeKind(H.code[i]), !!H.isDay[i], xs[k] - size / 2, pT.iconTop + 1, size);
+      g += weatherIconGroup(codeKind(H.code[i]), !!H.isDay[i], xs[k] - size / 2, pT.iconTop + 1, size, H.isDay[i] ? null : moonFor(H.time[i], model));
     }
   }
 

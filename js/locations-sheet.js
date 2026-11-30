@@ -5,6 +5,7 @@ import { searchPlaces, getCurrentMany } from './sources/openmeteo.js';
 import { weatherIcon, ICON } from './icons.js';
 import { codeKind, fmtTemp, escapeHtml } from './format.js';
 import { forNow } from './weather.js';
+import { moonFor } from './moon.js';
 
 export function createLocationsSheet({ onSelect, onFavoritesChanged, getUnits, getSelection }) {
   const sheet = document.getElementById('sheet');
@@ -187,7 +188,7 @@ export function createLocationsSheet({ onSelect, onFavoritesChanged, getUnits, g
   });
 
   function tempBadge(t) {
-    return `${weatherIcon(t.kind, t.isDay, 26)}<span class="row-temp">${fmtTemp(t.temp, getUnits())}</span>`;
+    return `${weatherIcon(t.kind, t.isDay, 26, '', t.moon)}<span class="row-temp">${fmtTemp(t.temp, getUnits())}</span>`;
   }
 
   async function refreshTemps() {
@@ -201,7 +202,7 @@ export function createLocationsSheet({ onSelect, onFavoritesChanged, getUnits, g
       if (saved?.version !== 1) continue;
       try {
         const c = forNow(saved).current;
-        temps.set(places.placeId(p), { temp: c.tempC, kind: c.kind, isDay: c.isDay });
+        temps.set(places.placeId(p), { temp: c.tempC, kind: c.kind, isDay: c.isDay, moon: moonFor(Date.now(), saved, p.lat) });
       } catch { /* ignore a malformed saved entry */ }
     }
     if (!sheet.hidden) { renderCurrent(); renderFavorites(); }
@@ -209,7 +210,12 @@ export function createLocationsSheet({ onSelect, onFavoritesChanged, getUnits, g
     try {
       const data = await getCurrentMany(list);
       data.forEach((d, i) => {
-        if (d?.current) temps.set(places.placeId(list[i]), { temp: d.current.temperature_2m, kind: codeKind(d.current.weather_code), isDay: !!d.current.is_day });
+        if (d?.current) {
+          temps.set(places.placeId(list[i]), {
+            temp: d.current.temperature_2m, kind: codeKind(d.current.weather_code), isDay: !!d.current.is_day,
+            moon: moonFor(Date.now(), places.getCachedWeather(list[i]), list[i].lat),
+          });
+        }
       });
       if (!sheet.hidden) { renderCurrent(); renderFavorites(); }
     } catch { /* temperatures are optional */ }

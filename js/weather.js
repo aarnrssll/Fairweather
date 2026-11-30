@@ -91,6 +91,9 @@ export function buildModel(place, f, aq, nwsRes, now = Date.now()) {
       sunrise: toMs(d.sunrise[i]),
       sunset: toMs(d.sunset[i]),
       uv: d.uv_index_max[i],
+      moonPhase: d.moon_phase?.[i] ?? null,
+      moonrise: d.moonrise?.[i] ? toMs(d.moonrise[i]) : null, // null on days the moon doesn't rise
+      moonset: d.moonset?.[i] ? toMs(d.moonset[i]) : null,
       nws: periodsByDay[key] || null,
     };
   });
