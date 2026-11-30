@@ -2,7 +2,6 @@
 
 import { US_STATES } from './sources/openmeteo.js';
 import { normalizeUnits } from './format.js';
-import { LEGACY_THEMES } from './themes.js';
 import { fetchJson } from './sources/openmeteo.js';
 import { getPoint } from './sources/nws.js';
 
@@ -92,13 +91,18 @@ export function setLast(sel) {
 }
 
 export function getTheme() {
-  let t = read('wx.theme', 'auto');
-  if (LEGACY_THEMES[t]) { t = LEGACY_THEMES[t]; write('wx.theme', t); } // a removed theme → Light or Dark
+  const t = read('wx.theme', 'auto');
   return ['auto', 'light', 'dark'].includes(t) ? t : 'auto';
 }
 export function setTheme(t) { write('wx.theme', t); }
 
-export function getUnits() { return normalizeUnits(read(K.units, null)); }
+export function getUnits() {
+  const saved = read(K.units, null);
+  const units = normalizeUnits(saved);
+  // Save the cleaned-up value, so settings from older versions are stored in today's format.
+  if (JSON.stringify(saved) !== JSON.stringify(units)) write(K.units, units);
+  return units;
+}
 export function setUnits(u) { write(K.units, normalizeUnits(u)); }
 
 // ---- Main-screen layout: order and visibility of sections and condition tiles ----

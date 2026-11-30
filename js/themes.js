@@ -5,6 +5,3 @@ export const THEMES = [
   { id: 'light', name: 'Light', page: '#eaf2f8', surface: '#ffffff', accent: '#0a6aa6' },
   { id: 'dark', name: 'Dark', page: '#0a1120', surface: '#121b2d', accent: '#5aa9ff' },
 ];
-
-// Themes that were removed, mapped to the closest remaining choice.
-export const LEGACY_THEMES = { ocean: 'light', forest: 'light', sunset: 'light', midnight: 'dark', graphite: 'dark', dusk: 'dark' };
