@@ -15,6 +15,7 @@ const SHELL = [
   './manifest.webmanifest',
   './js/app.js',
   './js/version.js',
+  './js/themes.js',
   './js/format.js',
   './js/icons.js',
   './js/places.js',
