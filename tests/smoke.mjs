@@ -237,7 +237,7 @@ async function main() {
       const dayMoons = await page.$$eval('.day-moonicon svg', (els) => els.map((e) => e.getAttribute('aria-label')));
       check(dayMoons.every((l) => /^Moon: (Waxing|Waning|Full|New|First|Last)[a-z ]*, \d+% lit$/.test(l)) && !dayMoons.join(' ').match(/↑|rise|set/i),
         `each day's moon has its phase and % lit, without rise/set times (${dayMoons[0]} … ${dayMoons[6]})`);
-      check((await text(page, '.day-details >> nth=0')).includes('Moon: Waning gibbous'), 'day details include the moon phase');
+      check(!(await text(page, '.day-details >> nth=0')).includes('Moon') && await page.locator('.day-details .moon-icon').count() === 0, 'expanded day details have no moon line');
       const dayPhases = await page.$$eval('.day-moonicon .moon', (els) => els.map((e) => Number(e.dataset.phase)));
       const fixturePhases = omUS.daily.moon_phase.slice(1, 8);
       check(dayPhases.every((p, k) => Math.abs(p - fixturePhases[k]) < 0.005), `day moons match Open-Meteo's phases (${dayPhases.map((p) => p.toFixed(2)).join(', ')})`);

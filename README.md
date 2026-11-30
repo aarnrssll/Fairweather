@@ -15,8 +15,8 @@ last forecast it loaded.
   - humidity, and UV index with its Low → Extreme bands (both optional)
 
   Tap the graph to read every value for that hour; scroll sideways to see the whole week.
-- **Moon:** phase-accurate moon icons everywhere (flipped for the southern hemisphere), and a moon for each day in
-  the 7-day forecast with its phase and % lit (data from Open-Meteo).
+- **Moon:** phase-accurate moon icons everywhere (flipped for the southern hemisphere), and a moon icon for each day in
+  the 7-day forecast (data from Open-Meteo).
 - **Radar map:** the last 2 hours of radar around the place, with play/pause, a time slider and a
   full-screen mode you can pan and zoom. NOAA/NWS radar for the lower 48 states, RainViewer elsewhere.
 - **7-day forecast.** Tap a day to read the National Weather Service forecast text.
