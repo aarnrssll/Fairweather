@@ -288,7 +288,7 @@ function welcomeHtml() {
   return `<div class="welcome">
     <img class="welcome-logo" src="icons/icon-192.png" width="88" height="88" alt="">
     <h1>Fairweather</h1>
-    <p>Forecasts from the National Weather Service and Open-Meteo.</p>
+    <p>The forecast, without the subscription.</p>
     <button class="btn" id="welcome-locate" type="button">${ICON.locate} Use my location</button>
     <button class="btn btn-secondary" id="welcome-search" type="button">${ICON.search} Search for a place</button>
     <p class="welcome-error" id="welcome-error" hidden></p>

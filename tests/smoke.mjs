@@ -260,7 +260,7 @@ async function main() {
       });
       check(flip.north === '1' && flip.south === '0', 'the lit side flips for the southern hemisphere');
       check(ab.includes('Open-Meteo.com') && ab.includes('CC BY 4.0') && ab.includes('National Weather Service') && ab.includes('RainViewer') && ab.includes('OpenStreetMap'), 'About credits all data sources');
-      check(/Fairweather\s+App version \S+/.test(ab), 'About shows the app name and version');
+      check(/Fairweather\s+Forecasts from the National Weather Service and Open-Meteo\.\s+App version \S+/.test(ab), 'About shows the app name, the data sources line and the version');
       check(!(await text(page, '.foot')).includes('App version') && !(await text(page, '.foot')).includes('Weather data by'), 'version and credits are no longer in the footer');
       check(!(await page.locator('#content').innerText()).includes('Next 48 hours') && await page.locator('.hourly').count() === 0, 'no "Next 48 hours" card');
       await shot(page, 'us-light');
@@ -466,6 +466,7 @@ async function main() {
       await page.waitForSelector('#welcome-locate');
       await shot(page, 'welcome');
       check((await text(page, '.welcome h1')) === 'Fairweather', 'welcome screen says Fairweather');
+      check((await text(page, '.welcome p')) === 'The forecast, without the subscription.', 'welcome screen shows the tagline');
       const ver = await page.evaluate(async () => ({
         saved: JSON.parse(localStorage.getItem('wx.settingsVersion')),
         current: (await import('./js/settings.js')).SETTINGS_VERSION,
