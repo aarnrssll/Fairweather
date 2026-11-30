@@ -206,6 +206,7 @@ async function main() {
       await page.click('.day-row >> nth=0');
       check((await text(page, '.day-details >> nth=0')).includes('National Weather Service'), 'day details use NWS forecast text');
       check((await text(page, '.foot')).includes('National Weather Service'), 'footer credits NWS and Open-Meteo');
+      check(!(await page.locator('#content').innerText()).includes('Next 48 hours') && await page.locator('.hourly').count() === 0, 'no "Next 48 hours" card');
       await shot(page, 'us-light');
       // Radar (NOAA for the lower 48)
       await page.waitForFunction(() => !document.querySelector('.radar-play')?.disabled);

@@ -1,13 +1,13 @@
 // App shell: picks a place, loads weather, renders every section, handles gestures.
 
 import * as places from './places.js';
-import { loadWeather, nowIndex } from './weather.js';
+import { loadWeather } from './weather.js';
 import { renderMeteogram, tempColorForUnits } from './meteogram.js';
 import { mountRadar } from './radar.js';
 import { createLocationsSheet } from './locations-sheet.js';
 import { weatherIcon, ICON } from './icons.js';
 import {
-  fmtTemp, fmtWind, fmtPressure, fmtPrecip, fmtTime, fmtHour, fmtWeekday, fmtCoords, fmtElevation,
+  fmtTemp, fmtWind, fmtPressure, fmtPrecip, fmtTime, fmtWeekday, fmtCoords, fmtElevation,
   compass, codeKind, codeText, aqiCategory, uvCategory, timeAgo, escapeHtml, convTemp,
 } from './format.js';
 
@@ -118,10 +118,6 @@ function render() {
     <section class="card graph-card" aria-labelledby="graph-h">
       <h2 id="graph-h">Forecast graph</h2>
       <div id="graph"></div>
-    </section>
-    <section class="card" aria-labelledby="hourly-h">
-      <h2 id="hourly-h">Next 48 hours</h2>
-      <div class="hourly hscroll" tabindex="0">${hourlyHtml(m)}</div>
     </section>
     <section class="card" aria-labelledby="daily-h">
       <h2 id="daily-h">7-day forecast</h2>
@@ -282,23 +278,6 @@ function nowHtml(m) {
 function unitSplit(str) {
   const m = /^(\S+) (.+)$/.exec(str);
   return m ? `${m[1]} <span class="tile-unit">${escapeHtml(m[2])}</span>` : escapeHtml(str);
-}
-
-// ---- Hourly ----
-function hourlyHtml(m) {
-  const H = m.hourly;
-  const start = nowIndex(H);
-  const out = [];
-  for (let i = start; i < Math.min(H.time.length, start + 48); i++) {
-    const pop = H.pop[i];
-    out.push(`<div class="hour">
-      <span class="hour-time">${i === start ? 'Now' : fmtHour(H.time[i], m.timezone)}</span>
-      ${weatherIcon(codeKind(H.code[i]), !!H.isDay[i], 30, codeText(H.code[i]))}
-      <span class="hour-temp">${fmtTemp(H.temp[i], state.units)}</span>
-      <span class="hour-pop">${pop >= 20 ? `${pop}%` : '&nbsp;'}</span>
-    </div>`);
-  }
-  return out.join('');
 }
 
 // ---- Daily ----

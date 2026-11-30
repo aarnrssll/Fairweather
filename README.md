@@ -16,7 +16,7 @@ last forecast it loaded.
   Tap the graph to read every value for that hour; scroll sideways to see the whole week.
 - **Radar map:** the last 2 hours of radar around the place, with play/pause, a time slider and a
   full-screen mode you can pan and zoom. NOAA/NWS radar for the lower 48 states, RainViewer elsewhere.
-- **Next 48 hours** and a **7-day forecast**. Tap a day to read the National Weather Service forecast text.
+- **7-day forecast.** Tap a day to read the National Weather Service forecast text.
 - **Severe weather alerts** (US) as a banner; tap for full details and instructions.
 - **Locations:** use your current location, search by city, "City, State" or ZIP code, and save
   **favorites**. Swipe left or right to move between them. Favorites are stored on the phone.
