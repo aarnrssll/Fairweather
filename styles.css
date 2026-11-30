@@ -483,4 +483,3 @@ body.radar-full { overflow: hidden; }
 /* Moon */
 .day-moonicon { display: inline-flex; }
 .day-moon { display: flex; align-items: center; gap: 6px; }
-.tile-moon { display: inline-flex; align-items: center; gap: 4px; }

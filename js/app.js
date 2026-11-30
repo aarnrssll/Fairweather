@@ -355,16 +355,6 @@ function nowHtml(m) {
       ? `<span class="tile-value">${Math.round(m.aq.usAqi)}</span><span class="tile-sub"><span class="status-dot status-${aq.status}" aria-hidden="true"></span>${aq.label}</span>`
       : '<span class="tile-value">–</span>'}`,
     uv: () => `<span class="tile-label">UV index</span><span class="tile-value">${today?.uv != null ? Math.round(today.uv) : '–'}</span><span class="tile-sub">${uvCategory(today?.uv)}</span>`,
-    moon: () => {
-      const mp = moonFor(Date.now(), m);
-      const pct = Math.round(illumination(mp.phase) * 100);
-      const time = (t) => (t ? fmtTime(t, m.timezone) : '–');
-      return `<span class="tile-label">Moon</span>
-        <span class="tile-value tile-moon">${moonIcon(mp, 22)} ${pct}% <span class="tile-unit">lit</span></span>
-        <span class="tile-sub">${phaseName(mp.phase)}</span>
-        <span class="tile-sub">↑ ${time(today?.moonrise)}</span>
-        <span class="tile-sub">↓ ${time(today?.moonset)}</span>`;
-    },
     sun: () => `<span class="tile-label">Sun</span><span class="tile-value tile-small">↑ ${today ? fmtTime(today.sunrise, m.timezone) : '–'}</span><span class="tile-value tile-small">↓ ${today ? fmtTime(today.sunset, m.timezone) : '–'}</span>`,
   };
   const tileIds = state.layout.tiles.filter((x) => x.visible).map((x) => x.id);
