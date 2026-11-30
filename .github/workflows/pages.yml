@@ -26,6 +26,11 @@ jobs:
         run: |
           mkdir _site
           cp -r index.html styles.css manifest.webmanifest sw.js js icons vendor _site/
+      - name: Stamp the version (makes phones pick up the update)
+        run: |
+          BUILD="$(git rev-parse --short HEAD)"
+          sed -i "s/__BUILD__/$BUILD/g" _site/sw.js _site/js/version.js
+          grep -q "$BUILD" _site/sw.js && grep -q "$BUILD" _site/js/version.js
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v4
         with:
