@@ -48,10 +48,10 @@ export function buildModel(place, f, aq, nwsRes, now = Date.now()) {
   const hourly = {
     time: h.time.map(toMs),
     temp: h.temperature_2m,
-    feels: h.apparent_temperature || null,
-    humidity: h.relative_humidity_2m || null,
-    dew: h.dew_point_2m || null,
-    uv: h.uv_index || null,
+    feels: h.apparent_temperature,
+    humidity: h.relative_humidity_2m,
+    dew: h.dew_point_2m,
+    uv: h.uv_index,
     precip: h.precipitation,
     rain: h.rain,
     showers: h.showers,
@@ -91,7 +91,7 @@ export function buildModel(place, f, aq, nwsRes, now = Date.now()) {
       sunrise: toMs(d.sunrise[i]),
       sunset: toMs(d.sunset[i]),
       uv: d.uv_index_max[i],
-      moonPhase: d.moon_phase?.[i] ?? null,
+      moonPhase: d.moon_phase[i],
       nws: periodsByDay[key] || null,
     };
   });
@@ -145,7 +145,6 @@ export function buildModel(place, f, aq, nwsRes, now = Date.now()) {
   const placeName = place.name || (nwsData?.point?.city ? `${nwsData.point.city}, ${nwsData.point.state}` : null);
 
   return {
-    version: 1,
     place: { ...place, name: placeName || place.name },
     nwsCity: nwsData?.point?.city ? { city: nwsData.point.city, state: nwsData.point.state } : null,
     fetchedAt: now,
@@ -182,8 +181,8 @@ export function forNow(model, now = Date.now()) {
       source: 'Forecast',
       time: H.time[i],
       tempC: H.temp[i],
-      feelsC: H.feels?.[i] ?? H.temp[i],
-      humidity: H.humidity?.[i] ?? null,
+      feelsC: H.feels[i],
+      humidity: H.humidity[i],
       windKmh: H.wind[i],
       gustKmh: H.gust[i],
       windDir: H.windDir[i],

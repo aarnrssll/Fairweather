@@ -12,21 +12,19 @@ export function approxPhase(t) {
 }
 
 /**
- * Phase at time `t`, from the model's daily Open-Meteo values when available. Each daily value is
- * treated as the phase at local noon and blended toward the next day's.
+ * Phase at time `t`, from the model's daily Open-Meteo values (or the formula when there's no
+ * saved forecast for the place). Each daily value is treated as the phase at local noon and
+ * blended toward the next day's.
  */
 export function moonPhaseAt(t, model) {
   const days = model?.daily;
-  if (!days?.length || days[0].moonPhase == null) return approxPhase(t);
+  if (!days) return approxPhase(t);
   const noon = (d) => d.date + DAY / 2;
   let i = days.findIndex((d) => noon(d) > t) - 1;
   if (i < 0) i = noon(days[0]) > t ? 0 : days.length - 1;
   const a = days[i];
   const b = days[i + 1];
-  if (!b || b.moonPhase == null || a.moonPhase == null) {
-    const base = a.moonPhase ?? approxPhase(t);
-    return (((base + (t - noon(a)) / DAY / SYNODIC_DAYS) % 1) + 1) % 1;
-  }
+  if (!b) return (((a.moonPhase + (t - noon(a)) / DAY / SYNODIC_DAYS) % 1) + 1) % 1;
   let pb = b.moonPhase;
   if (pb < a.moonPhase) pb += 1; // wrapped past new moon
   const f = Math.min(1, Math.max(0, (t - noon(a)) / (noon(b) - noon(a))));

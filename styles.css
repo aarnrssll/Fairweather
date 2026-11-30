@@ -482,4 +482,3 @@ body.radar-full { overflow: hidden; }
 .theme-name { font-size: 12px; font-weight: 600; }
 /* Moon */
 .day-moonicon { display: inline-flex; }
-.day-moon { display: flex; align-items: center; gap: 6px; }

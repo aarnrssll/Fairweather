@@ -13,16 +13,6 @@ export const UNIT_PRESETS = {
   metric: { temp: 'C', wind: 'kmh', precip: 'mm', pressure: 'hPa' },
 };
 
-/** Make a valid units object: unknown or missing choices fall back to US units. */
-export function normalizeUnits(u) {
-  if (!u || typeof u !== 'object') return { ...UNIT_PRESETS.us };
-  const out = {};
-  for (const [k, opts] of Object.entries(UNIT_OPTIONS)) {
-    out[k] = opts.some(([v]) => v === u[k]) ? u[k] : UNIT_PRESETS.us[k];
-  }
-  return out;
-}
-
 /** Display labels for the chosen units. Snow depth and elevation follow the precipitation choice. */
 export function unitLabels(u) {
   const label = (k) => UNIT_OPTIONS[k].find(([v]) => v === u[k])[1];

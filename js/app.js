@@ -96,7 +96,7 @@ function select(sel, { refresh = true } = {}) {
   state.error = null;
   state.offline = false;
   const cached = places.getCachedWeather(sel.place);
-  state.model = cached && cached.version === 1 ? cached : null;
+  state.model = cached || null;
   render();
   if (refresh) load();
 }
@@ -144,7 +144,7 @@ async function saveOthers() {
     for (const { place } of pagerList()) {
       if (places.placeId(place) === selId) continue;
       const saved = places.getCachedWeather(place);
-      if (saved && saved.version === 1 && Date.now() - saved.fetchedAt < SAVE_FRESH_MS && forecastDays(saved) >= state.layout.graphDays) continue;
+      if (saved && Date.now() - saved.fetchedAt < SAVE_FRESH_MS && forecastDays(saved) >= state.layout.graphDays) continue;
       try {
         const model = await loadWeather(place, { days: state.layout.graphDays });
         if (place.isCurrent && place.name) model.place.name = place.name;
@@ -394,10 +394,10 @@ function dailyHtml(m) {
     const mp = moonFor(d.date + 12 * 3600e3, m);
     const moonText = `${phaseName(mp.phase)}, ${Math.round(illumination(mp.phase) * 100)}% lit`;
     const details = d.nws?.length
-      ? d.nws.map((p) => `<p><strong>${escapeHtml(p.name)}:</strong> ${escapeHtml(p.detailedForecast)}</p>`).join('') + `<p class="day-moon">${moonIcon(mp, 18)} Moon: ${moonText}</p>` + '<p class="src">National Weather Service</p>'
+      ? d.nws.map((p) => `<p><strong>${escapeHtml(p.name)}:</strong> ${escapeHtml(p.detailedForecast)}</p>`).join('') + '<p class="src">National Weather Service</p>'
       : `<p>${escapeHtml(codeText(d.code))}. High ${fmtTemp(d.high, u)}, low ${fmtTemp(d.low, u)}.
           ${d.pop != null ? `Chance of precipitation ${d.pop}%.` : ''} ${d.precipSum > 0 ? `Total ${fmtPrecip(d.precipSum, u)}.` : ''}
-          ${d.uv != null ? `UV index ${Math.round(d.uv)}.` : ''}</p><p class="day-moon">${moonIcon(mp, 18)} Moon: ${moonText}</p><p class="src">Open-Meteo</p>`;
+          ${d.uv != null ? `UV index ${Math.round(d.uv)}.` : ''}</p><p class="src">Open-Meteo</p>`;
     return `<li class="day">
       <button class="day-row" type="button" aria-expanded="false" aria-controls="day-${k}">
         <span class="day-name">${name}</span>
