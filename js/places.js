@@ -96,13 +96,7 @@ export function getTheme() {
 }
 export function setTheme(t) { write('wx.theme', t); }
 
-export function getUnits() {
-  const saved = read(K.units, null);
-  const units = normalizeUnits(saved);
-  // Save the cleaned-up value, so settings from older versions are stored in today's format.
-  if (JSON.stringify(saved) !== JSON.stringify(units)) write(K.units, units);
-  return units;
-}
+export function getUnits() { return normalizeUnits(read(K.units, null)); }
 export function setUnits(u) { write(K.units, normalizeUnits(u)); }
 
 // ---- Main-screen layout: order and visibility of sections and condition tiles ----

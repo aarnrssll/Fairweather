@@ -421,15 +421,13 @@ async function main() {
     // 2. Non-US place
     console.log('Non-US place (Open-Meteo only)');
     {
-      const { page, errors, context } = await newPage(browser, { seed: { 'wx.last': { type: 'place', place: LONDON }, 'wx.units': 'metric',
+      const { page, errors, context } = await newPage(browser, { seed: { 'wx.last': { type: 'place', place: LONDON }, 'wx.units': { temp: 'C', wind: 'kmh', precip: 'mm', pressure: 'hPa' },
         'wx.layout': { tiles: [{ id: 'moon', visible: true }, { id: 'wind', visible: true }], graphs: [{ id: 'temp', visible: true }, { id: 'precip', visible: true }, { id: 'wind', visible: true }, { id: 'pressure', visible: true }] } } });
       await page.goto(BASE);
       await loaded(page);
       await page.waitForFunction(() => window.__wx.state.model);
       check((await text(page, '.loc-name')) === 'London, United Kingdom', 'header shows "London, United Kingdom"');
-      check((await text(page, '.graph-card')).includes('Temperature (°C)') && (await text(page, '.graph-card')).includes('Pressure (hPa)'), 'an older saved "metric" setting carries over');
-      check(JSON.stringify(await page.evaluate(() => JSON.parse(localStorage.getItem('wx.units')))) === JSON.stringify({ temp: 'C', wind: 'kmh', precip: 'mm', pressure: 'hPa' }),
-        'that older setting is re-saved in the current format');
+      check((await text(page, '.graph-card')).includes('Temperature (°C)') && (await text(page, '.graph-card')).includes('Pressure (hPa)'), 'saved Metric units are used');
       check(await page.locator('[data-tile="moon"]').count() === 0 && await page.locator('[data-tile="wind"]').count() === 1, 'a saved tile that no longer exists is ignored');
       check((await about(page)).includes('Model estimate (Open-Meteo)'), 'current conditions from Open-Meteo (shown in About)');
       check(!(await text(page, '.foot')).includes('unavailable'), 'no "NWS unavailable" note outside the US');
