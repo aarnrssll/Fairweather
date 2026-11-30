@@ -21,6 +21,7 @@ const SHELL = [
   './js/weather.js',
   './js/meteogram.js',
   './js/locations-sheet.js',
+  './js/settings-sheet.js',
   './js/sources/openmeteo.js',
   './js/sources/nws.js',
   './js/radar.js',

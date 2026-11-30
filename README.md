@@ -20,7 +20,14 @@ last forecast it loaded.
 - **Severe weather alerts** (US) as a banner; tap for full details and instructions.
 - **Locations:** use your current location, search by city, "City, State" or ZIP code, and save
   **favorites**. Swipe left or right to move between them. Favorites are stored on the phone.
-- US (°F, mph, in, inHg) or metric (°C, km/h, mm, hPa) units: tap the °F/°C button.
+- **Settings** (gear button):
+  - Units for each measurement: temperature (°F/°C), wind (mph, km/h, m/s, knots), precipitation (in/mm)
+    and pressure (inHg/hPa), with quick **US** and **Metric** presets.
+  - Main screen: show, hide and reorder the Radar, Forecast graph and 7-day forecast sections.
+  - Condition tiles: show, hide and reorder Wind, Humidity, Pressure, Air quality, UV index and Sunrise & sunset.
+  - Settings are saved on the phone; "Reset layout to default" restores the original layout.
+  - About: app version, where the current conditions come from for the place you're viewing (a nearby
+    NWS station, Open-Meteo's model, or the saved forecast when offline), and data credits.
 - **Works with no connection:** every forecast is saved on the phone, and your current location and
   favorites are saved in the background (refreshed when over 30 minutes old). With no connection the app
   shows the saved weather with a "No connection · showing weather saved X ago" note. If the saved reading
@@ -50,7 +57,7 @@ The site deploys to GitHub Pages automatically on every push to `main` (`.github
 3. Merge to `main` (or run the workflow from the Actions tab).
 
 Updates reach phones on their own: the deploy stamps each build with its commit id (shown at the bottom of
-the app as "App version …"), the app checks for a new version whenever it's opened or brought back to the
+Settings → About as "App version …"), the app checks for a new version whenever it's opened or brought back to the
 foreground, and reloads itself once the new version is installed. With a connection, the app always loads
 the latest files; the saved copy is only used offline.
 
@@ -69,5 +76,6 @@ tests/record-fixtures.sh          # re-record the API responses the test replays
 | `js/sources/nws.js`, `js/sources/openmeteo.js` | API clients |
 | `js/radar.js` | Radar map (Leaflet + NOAA/RainViewer) |
 | `js/places.js`, `js/locations-sheet.js` | Current location, search, favorites |
+| `js/settings-sheet.js` | Settings: units, section and tile order/visibility |
 | `js/format.js`, `js/icons.js` | Units, formatting, weather icons |
 | `sw.js` | Service worker (offline app shell) |

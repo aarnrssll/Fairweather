@@ -1,64 +1,98 @@
 // Units, conversions and text formatting.
 // All weather values are stored in metric (°C, km/h, mm, hPa) and converted here for display.
 
-export const UNIT_SYSTEMS = {
-  us: { temp: '°F', wind: 'mph', precip: 'in', pressure: 'inHg', snow: 'in' },
-  metric: { temp: '°C', wind: 'km/h', precip: 'mm', pressure: 'hPa', snow: 'cm' },
+// Units are chosen per measurement in Settings: { temp, wind, precip, pressure }.
+export const UNIT_OPTIONS = {
+  temp: [['F', '°F'], ['C', '°C']],
+  wind: [['mph', 'mph'], ['kmh', 'km/h'], ['ms', 'm/s'], ['kn', 'kn']],
+  precip: [['in', 'in'], ['mm', 'mm']],
+  pressure: [['inHg', 'inHg'], ['hPa', 'hPa']],
+};
+export const UNIT_PRESETS = {
+  us: { temp: 'F', wind: 'mph', precip: 'in', pressure: 'inHg' },
+  metric: { temp: 'C', wind: 'kmh', precip: 'mm', pressure: 'hPa' },
 };
 
-export function convTemp(c, units) {
-  if (c == null || Number.isNaN(c)) return null;
-  return units === 'us' ? c * 9 / 5 + 32 : c;
-}
-export function convWind(kmh, units) {
-  if (kmh == null || Number.isNaN(kmh)) return null;
-  return units === 'us' ? kmh / 1.609344 : kmh;
-}
-export function convPrecip(mm, units) {
-  if (mm == null || Number.isNaN(mm)) return null;
-  return units === 'us' ? mm / 25.4 : mm;
-}
-export function convSnow(cm, units) {
-  if (cm == null || Number.isNaN(cm)) return null;
-  return units === 'us' ? cm / 2.54 : cm;
-}
-export function convPressure(hpa, units) {
-  if (hpa == null || Number.isNaN(hpa)) return null;
-  return units === 'us' ? hpa * 0.0295299830714 : hpa;
-}
-export function convElevation(m, units) {
-  if (m == null) return null;
-  return units === 'us' ? m * 3.28084 : m;
+/** Make a valid units object from anything (old 'us'/'metric' strings, partial objects, junk). */
+export function normalizeUnits(u) {
+  if (u === 'metric') return { ...UNIT_PRESETS.metric };
+  if (!u || typeof u !== 'object') return { ...UNIT_PRESETS.us };
+  const out = {};
+  for (const [k, opts] of Object.entries(UNIT_OPTIONS)) {
+    out[k] = opts.some(([v]) => v === u[k]) ? u[k] : UNIT_PRESETS.us[k];
+  }
+  return out;
 }
 
-export function fmtTemp(c, units, withUnit = false) {
-  const v = convTemp(c, units);
+/** Display labels for the chosen units. Snow depth and elevation follow the precipitation choice. */
+export function unitLabels(u) {
+  const label = (k) => UNIT_OPTIONS[k].find(([v]) => v === u[k])[1];
+  return {
+    temp: label('temp'), wind: label('wind'), precip: label('precip'), pressure: label('pressure'),
+    snow: u.precip === 'in' ? 'in' : 'cm',
+    elevation: u.precip === 'in' ? 'ft' : 'm',
+  };
+}
+
+const ok = (v) => v != null && !Number.isNaN(v);
+export function convTemp(c, u) {
+  if (!ok(c)) return null;
+  return u.temp === 'F' ? c * 9 / 5 + 32 : c;
+}
+export function convWind(kmh, u) {
+  if (!ok(kmh)) return null;
+  switch (u.wind) {
+    case 'mph': return kmh / 1.609344;
+    case 'ms': return kmh / 3.6;
+    case 'kn': return kmh / 1.852;
+    default: return kmh;
+  }
+}
+export function convPrecip(mm, u) {
+  if (!ok(mm)) return null;
+  return u.precip === 'in' ? mm / 25.4 : mm;
+}
+export function convSnow(cm, u) {
+  if (!ok(cm)) return null;
+  return u.precip === 'in' ? cm / 2.54 : cm;
+}
+export function convPressure(hpa, u) {
+  if (!ok(hpa)) return null;
+  return u.pressure === 'inHg' ? hpa * 0.0295299830714 : hpa;
+}
+export function convElevation(m, u) {
+  if (m == null) return null;
+  return u.precip === 'in' ? m * 3.28084 : m;
+}
+
+export function fmtTemp(c, u, withUnit = false) {
+  const v = convTemp(c, u);
   if (v == null) return '–';
-  return `${Math.round(v)}°${withUnit ? (units === 'us' ? 'F' : 'C') : ''}`;
+  return `${Math.round(v)}°${withUnit ? u.temp : ''}`;
 }
-export function fmtWind(kmh, units) {
-  const v = convWind(kmh, units);
-  return v == null ? '–' : `${Math.round(v)} ${UNIT_SYSTEMS[units].wind}`;
+export function fmtWind(kmh, u) {
+  const v = convWind(kmh, u);
+  return v == null ? '–' : `${Math.round(v)} ${unitLabels(u).wind}`;
 }
-export function fmtPrecip(mm, units) {
-  const v = convPrecip(mm, units);
+export function fmtPrecip(mm, u) {
+  const v = convPrecip(mm, u);
   if (v == null) return '–';
-  return units === 'us' ? `${v.toFixed(2)} in` : `${v.toFixed(1)} mm`;
+  return u.precip === 'in' ? `${v.toFixed(2)} in` : `${v.toFixed(1)} mm`;
 }
-export function fmtSnow(cm, units) {
-  const v = convSnow(cm, units);
+export function fmtSnow(cm, u) {
+  const v = convSnow(cm, u);
   if (v == null) return '–';
-  return units === 'us' ? `${v.toFixed(1)} in` : `${v.toFixed(1)} cm`;
+  return `${v.toFixed(1)} ${unitLabels(u).snow}`;
 }
-export function fmtPressure(hpa, units) {
-  const v = convPressure(hpa, units);
+export function fmtPressure(hpa, u) {
+  const v = convPressure(hpa, u);
   if (v == null) return '–';
-  return units === 'us' ? `${v.toFixed(2)} inHg` : `${Math.round(v)} hPa`;
+  return u.pressure === 'inHg' ? `${v.toFixed(2)} inHg` : `${Math.round(v)} hPa`;
 }
-export function fmtElevation(m, units) {
-  const v = convElevation(m, units);
+export function fmtElevation(m, u) {
+  const v = convElevation(m, u);
   if (v == null) return '';
-  return units === 'us' ? `${Math.round(v).toLocaleString('en-US')} ft` : `${Math.round(v).toLocaleString('en-US')} m`;
+  return `${Math.round(v).toLocaleString('en-US')} ${unitLabels(u).elevation}`;
 }
 
 const DIRS = ['N', 'NNE', 'NE', 'ENE', 'E', 'ESE', 'SE', 'SSE', 'S', 'SSW', 'SW', 'WSW', 'W', 'WNW', 'NW', 'NNW'];

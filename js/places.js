@@ -1,6 +1,7 @@
 // Current location, favorites, last viewed place, cached weather — all stored on the phone.
 
 import { US_STATES } from './sources/openmeteo.js';
+import { normalizeUnits } from './format.js';
 import { fetchJson } from './sources/openmeteo.js';
 import { getPoint } from './sources/nws.js';
 
@@ -9,6 +10,7 @@ const K = {
   last: 'wx.last',
   current: 'wx.currentPlace',
   units: 'wx.units',
+  layout: 'wx.layout',
   data: 'wx.data.',
 };
 
@@ -88,8 +90,32 @@ export function setLast(sel) {
   write(K.last, sel.type === 'current' ? { type: 'current' } : { type: 'place', place: pickPlace(sel.place) });
 }
 
-export function getUnits() { return read(K.units, 'us') === 'metric' ? 'metric' : 'us'; }
-export function setUnits(u) { write(K.units, u); }
+export function getUnits() { return normalizeUnits(read(K.units, null)); }
+export function setUnits(u) { write(K.units, normalizeUnits(u)); }
+
+// ---- Main-screen layout: order and visibility of sections and condition tiles ----
+export const SECTIONS = [['radar', 'Radar'], ['graph', 'Forecast graph'], ['daily', '7-day forecast']];
+export const TILES = [['wind', 'Wind'], ['humidity', 'Humidity'], ['pressure', 'Pressure'], ['aqi', 'Air quality'], ['uv', 'UV index'], ['sun', 'Sunrise & sunset']];
+
+function normalizeList(list, known) {
+  const ids = known.map(([id]) => id);
+  const out = [];
+  for (const item of Array.isArray(list) ? list : []) {
+    if (item && ids.includes(item.id) && !out.some((x) => x.id === item.id)) out.push({ id: item.id, visible: item.visible !== false });
+  }
+  for (const id of ids) if (!out.some((x) => x.id === id)) out.push({ id, visible: true });
+  return out;
+}
+export function defaultLayout() {
+  return { sections: normalizeList([], SECTIONS), tiles: normalizeList([], TILES) };
+}
+export function getLayout() {
+  const l = read(K.layout, null) || {};
+  return { sections: normalizeList(l.sections, SECTIONS), tiles: normalizeList(l.tiles, TILES) };
+}
+export function setLayout(l) {
+  write(K.layout, { sections: normalizeList(l.sections, SECTIONS), tiles: normalizeList(l.tiles, TILES) });
+}
 
 export function getSavedCurrentPlace() { return read(K.current, null); }
 

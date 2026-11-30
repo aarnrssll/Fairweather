@@ -1,0 +1,156 @@
+// Settings sheet: units per measurement, and the order and visibility of
+// main-screen sections and current-condition tiles. Changes apply immediately.
+
+import { UNIT_OPTIONS, UNIT_PRESETS, escapeHtml } from './format.js';
+import { SECTIONS, TILES, defaultLayout } from './places.js';
+import { ICON } from './icons.js';
+
+const UNIT_ROWS = [['temp', 'Temperature'], ['wind', 'Wind'], ['precip', 'Precipitation'], ['pressure', 'Pressure']];
+const sameUnits = (a, b) => Object.keys(UNIT_OPTIONS).every((k) => a[k] === b[k]);
+
+export function createSettingsSheet({ getUnits, setUnits, getLayout, setLayout, getAbout }) {
+  const sheet = document.getElementById('settings');
+  const unitsList = sheet.querySelector('#units-list');
+  const sectionsList = sheet.querySelector('#sections-list');
+  const tilesList = sheet.querySelector('#tiles-list');
+  const presets = sheet.querySelectorAll('[data-preset]');
+  const aboutList = sheet.querySelector('#about');
+  let opener = null;
+
+  function open() {
+    opener = document.activeElement;
+    sheet.hidden = false;
+    document.body.classList.add('sheet-open');
+    requestAnimationFrame(() => sheet.classList.add('is-open'));
+    render();
+    sheet.querySelector('#settings-done').focus({ preventScroll: true });
+  }
+  function close() {
+    sheet.classList.remove('is-open');
+    document.body.classList.remove('sheet-open');
+    setTimeout(() => { sheet.hidden = true; }, 220);
+    opener?.focus?.({ preventScroll: true });
+  }
+  sheet.querySelector('#settings-done').addEventListener('click', close);
+  sheet.querySelector('.sheet-backdrop').addEventListener('click', close);
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !sheet.hidden) close(); });
+
+  function render() {
+    renderUnits();
+    renderOrder(sectionsList, 'sections', SECTIONS);
+    renderOrder(tilesList, 'tiles', TILES);
+    renderAbout();
+  }
+
+  // ---- About ----
+  const link = (href, text) => `<a href="${href}" target="_blank" rel="noopener">${text}</a>`;
+  function renderAbout() {
+    const a = getAbout();
+    aboutList.innerHTML = `
+      <li class="about-item">
+        <span class="row-title">Weather</span>
+        <span class="row-sub" id="about-version">App version ${escapeHtml(a.build)}</span>
+      </li>
+      ${a.source ? `<li class="about-item" id="about-current">
+        <span class="row-title">Current conditions · ${escapeHtml(a.place)}</span>
+        <span class="row-sub">${escapeHtml(a.source)}</span>
+      </li>` : ''}
+      <li class="about-item" id="about-credits">
+        <span class="row-title">Data sources</span>
+        <ul class="about-credits">
+          <li>Forecast, graph, air quality and place search: weather data by ${link('https://open-meteo.com/', 'Open-Meteo.com')}
+            (${link('https://creativecommons.org/licenses/by/4.0/', 'CC BY 4.0')})</li>
+          <li>US observations, forecast text and alerts: ${link('https://www.weather.gov/', 'National Weather Service')} (NOAA)</li>
+          <li>Radar: ${link('https://www.weather.gov/', 'NOAA/NWS')} in the lower 48 states, ${link('https://www.rainviewer.com/', 'RainViewer')} elsewhere</li>
+          <li>Map: © ${link('https://www.openstreetmap.org/copyright', 'OpenStreetMap')} contributors, drawn with ${link('https://leafletjs.com/', 'Leaflet')}</li>
+          <li>Place names outside the US: ${link('https://www.bigdatacloud.com/', 'BigDataCloud')}</li>
+        </ul>
+      </li>`;
+  }
+
+  // ---- Units ----
+  function renderUnits() {
+    const u = getUnits();
+    presets.forEach((b) => {
+      const on = sameUnits(u, UNIT_PRESETS[b.dataset.preset]);
+      b.classList.toggle('is-on', on);
+      b.setAttribute('aria-pressed', String(on));
+    });
+    unitsList.innerHTML = UNIT_ROWS.map(([key, label]) => `
+      <li class="row setting-row">
+        <span class="row-title" id="unit-${key}-label">${label}</span>
+        <span class="segmented" role="radiogroup" aria-labelledby="unit-${key}-label">
+          ${UNIT_OPTIONS[key].map(([value, text]) => `
+            <button type="button" role="radio" aria-checked="${u[key] === value}" class="${u[key] === value ? 'is-on' : ''}"
+              data-unit="${key}" data-value="${value}">${escapeHtml(text)}</button>`).join('')}
+        </span>
+      </li>`).join('');
+  }
+  unitsList.addEventListener('click', (e) => {
+    const b = e.target.closest('[data-unit]');
+    if (!b) return;
+    setUnits({ ...getUnits(), [b.dataset.unit]: b.dataset.value });
+    renderUnits();
+  });
+  presets.forEach((b) => b.addEventListener('click', () => {
+    setUnits({ ...UNIT_PRESETS[b.dataset.preset] });
+    renderUnits();
+  }));
+
+  // ---- Order and visibility ----
+  function renderOrder(listEl, kind, known) {
+    const items = getLayout()[kind];
+    const names = Object.fromEntries(known);
+    listEl.innerHTML = items.map((item, i) => {
+      const name = escapeHtml(names[item.id]);
+      return `<li class="row setting-row order-row${item.visible ? '' : ' is-hidden'}" data-id="${item.id}">
+        <label class="switch-label">
+          <input type="checkbox" role="switch" data-kind="${kind}" data-id="${item.id}" ${item.visible ? 'checked' : ''}>
+          <span class="switch" aria-hidden="true"></span>
+          <span class="row-title">${name}</span>
+        </label>
+        <span class="reorder">
+          <button class="icon-btn" type="button" data-kind="${kind}" data-move="-1" data-id="${item.id}" aria-label="Move ${name} up" ${i === 0 ? 'disabled' : ''}>${ICON.up}</button>
+          <button class="icon-btn" type="button" data-kind="${kind}" data-move="1" data-id="${item.id}" aria-label="Move ${name} down" ${i === items.length - 1 ? 'disabled' : ''}>${ICON.down}</button>
+        </span>
+      </li>`;
+    }).join('');
+  }
+  function onOrderEvent(e) {
+    const t = e.target;
+    const kind = t.closest('[data-kind]')?.dataset.kind;
+    if (!kind) return;
+    const layout = getLayout();
+    const list = layout[kind];
+    if (t.matches('input[type="checkbox"]') && e.type === 'change') {
+      list.find((x) => x.id === t.dataset.id).visible = t.checked;
+    } else if (e.type === 'click' && t.closest('[data-move]')) {
+      const b = t.closest('[data-move]');
+      const i = list.findIndex((x) => x.id === b.dataset.id);
+      const j = i + Number(b.dataset.move);
+      if (j < 0 || j >= list.length) return;
+      [list[i], list[j]] = [list[j], list[i]];
+    } else {
+      return;
+    }
+    setLayout(layout);
+    const listEl = kind === 'sections' ? sectionsList : tilesList;
+    renderOrder(listEl, kind, kind === 'sections' ? SECTIONS : TILES);
+    // Keep focus on the moved row's button so repeated taps/keys keep working.
+    if (e.type === 'click') {
+      const again = listEl.querySelector(`[data-id="${t.closest('[data-move]').dataset.id}"][data-move="${t.closest('[data-move]').dataset.move}"]`);
+      (again && !again.disabled ? again : listEl.querySelector(`input[data-id="${t.closest('[data-move]').dataset.id}"]`))?.focus();
+    }
+  }
+  for (const el of [sectionsList, tilesList]) {
+    el.addEventListener('change', onOrderEvent);
+    el.addEventListener('click', onOrderEvent);
+  }
+
+  sheet.querySelector('#settings-reset').addEventListener('click', () => {
+    setLayout(defaultLayout());
+    render();
+  });
+
+  return { open, close };
+}

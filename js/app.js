@@ -3,7 +3,8 @@
 import * as places from './places.js';
 import { loadWeather, forNow } from './weather.js';
 import { renderMeteogram, tempColorForUnits } from './meteogram.js';
-import { mountRadar } from './radar.js';
+import { mountRadar, destroyRadar } from './radar.js';
+import { createSettingsSheet } from './settings-sheet.js';
 import { BUILD } from './version.js';
 import { createLocationsSheet } from './locations-sheet.js';
 import { weatherIcon, ICON } from './icons.js';
@@ -17,7 +18,8 @@ const SAVE_FRESH_MS = 30 * 60 * 1000; // background-saved forecasts are refreshe
 const $ = (s) => document.querySelector(s);
 
 const state = {
-  units: places.getUnits(),
+  units: places.getUnits(), // { temp, wind, precip, pressure }
+  layout: places.getLayout(), // order/visibility of sections and condition tiles
   selection: null, // { type: 'current' | 'place', place }
   model: null,
   offline: false, // showing saved data because the last update failed
@@ -35,6 +37,29 @@ const sheet = createLocationsSheet({
   getUnits: () => state.units,
   getSelection: () => state.selection,
 });
+
+const settings = createSettingsSheet({
+  getUnits: () => state.units,
+  setUnits: (u) => { places.setUnits(u); state.units = places.getUnits(); render(); },
+  getLayout: () => places.getLayout(),
+  setLayout: (l) => { places.setLayout(l); state.layout = places.getLayout(); render(); },
+  getAbout,
+});
+
+/** Facts for Settings → About: version, and where the current conditions come from. */
+function getAbout() {
+  const v = state.view;
+  const info = { build: BUILD, place: null, source: null };
+  if (!v || !state.selection) return info;
+  const c = v.current;
+  info.place = places.placeLabel(state.selection.place);
+  info.source = c.source === 'NWS'
+    ? `Observed at ${c.station}, ${timeAgo(c.time)} (National Weather Service)`
+    : c.source === 'Forecast'
+      ? `Forecast for this hour, from weather saved ${timeAgo(v.fetchedAt)} (Open-Meteo)`
+      : 'Model estimate (Open-Meteo)';
+  return info;
+}
 
 // ---------------- Selection & loading ----------------
 
@@ -143,24 +168,29 @@ function render() {
   }
   const m = forNow(state.model);
   state.view = m;
+  const sectionHtml = {
+    radar: () => `<section class="card radar-card" data-section="radar" aria-labelledby="radar-h">
+      <h2 id="radar-h">Radar</h2>
+      <div id="radar"></div>
+    </section>`,
+    graph: () => `<section class="card graph-card" data-section="graph" aria-labelledby="graph-h">
+      <h2 id="graph-h">Forecast graph</h2>
+      <div id="graph"></div>
+    </section>`,
+    daily: () => `<section class="card" data-section="daily" aria-labelledby="daily-h">
+      <h2 id="daily-h">7-day forecast</h2>
+      <ul class="daily">${dailyHtml(m)}</ul>
+    </section>`,
+  };
+  const shown = state.layout.sections.filter((x) => x.visible).map((x) => x.id);
   main.innerHTML = `
     <section id="alerts" aria-label="Weather alerts">${alertsHtml(m)}</section>
     <section class="card now" aria-label="Current conditions">${nowHtml(m)}</section>
-    <section class="card radar-card" aria-labelledby="radar-h">
-      <h2 id="radar-h">Radar</h2>
-      <div id="radar"></div>
-    </section>
-    <section class="card graph-card" aria-labelledby="graph-h">
-      <h2 id="graph-h">Forecast graph</h2>
-      <div id="graph"></div>
-    </section>
-    <section class="card" aria-labelledby="daily-h">
-      <h2 id="daily-h">7-day forecast</h2>
-      <ul class="daily">${dailyHtml(m)}</ul>
-    </section>
+    ${shown.map((id) => sectionHtml[id]()).join('')}
     <footer class="foot">${footerHtml(m)}</footer>`;
-  drawGraph();
-  mountRadar(document.getElementById('radar'), m.place, m.timezone);
+  if (shown.includes('graph')) drawGraph();
+  if (shown.includes('radar')) mountRadar(document.getElementById('radar'), m.place, m.timezone);
+  else destroyRadar();
   bindContent(main);
 }
 
@@ -189,8 +219,6 @@ function renderHeader() {
     fav.setAttribute('aria-pressed', String(on));
     fav.setAttribute('aria-label', on ? 'Remove from favorites' : 'Add to favorites');
   }
-  $('#units-btn').textContent = state.units === 'us' ? '°F' : '°C';
-  $('#units-btn').setAttribute('aria-label', `Units: ${state.units === 'us' ? 'US (°F, mph, inches)' : 'metric (°C, km/h, mm)'}. Tap to switch.`);
 }
 
 function pagerList() {
@@ -288,11 +316,20 @@ function nowHtml(m) {
   const trendIcon = c.pressureTrend ? { rising: ICON.arrowUp, falling: ICON.arrowDown, steady: ICON.arrowFlat }[c.pressureTrend.dir] : '';
   const trendText = c.pressureTrend ? { rising: 'Rising', falling: 'Falling', steady: 'Steady' }[c.pressureTrend.dir] : '';
   const aq = m.aq ? aqiCategory(m.aq.usAqi) : null;
-  const source = c.source === 'NWS'
-    ? `Observed at ${escapeHtml(c.station)} · ${timeAgo(c.time)} · NWS`
-    : c.source === 'Forecast'
-      ? `Forecast for this hour · saved ${timeAgo(m.fetchedAt)}`
-      : 'Model estimate · Open-Meteo';
+  const tile = {
+    wind: () => `<span class="tile-label">Wind</span><span class="tile-value">${unitSplit(fmtWind(c.windKmh, u))} ${compass(c.windDir)}</span><span class="tile-sub">Gusts ${fmtWind(c.gustKmh, u)}</span>`,
+    humidity: () => `<span class="tile-label">Humidity</span><span class="tile-value">${c.humidity != null ? Math.round(c.humidity) + '%' : '–'}</span>`,
+    pressure: () => `<span class="tile-label">Pressure</span><span class="tile-value">${unitSplit(fmtPressure(c.pressure, u))}</span><span class="tile-sub trend">${trendIcon} ${trendText}</span>`,
+    aqi: () => `<span class="tile-label">Air quality</span>${aq
+      ? `<span class="tile-value">${Math.round(m.aq.usAqi)}</span><span class="tile-sub"><span class="status-dot status-${aq.status}" aria-hidden="true"></span>${aq.label}</span>`
+      : '<span class="tile-value">–</span>'}`,
+    uv: () => `<span class="tile-label">UV index</span><span class="tile-value">${today?.uv != null ? Math.round(today.uv) : '–'}</span><span class="tile-sub">${uvCategory(today?.uv)}</span>`,
+    sun: () => `<span class="tile-label">Sun</span><span class="tile-value tile-small">↑ ${today ? fmtTime(today.sunrise, m.timezone) : '–'}</span><span class="tile-value tile-small">↓ ${today ? fmtTime(today.sunset, m.timezone) : '–'}</span>`,
+  };
+  const tileIds = state.layout.tiles.filter((x) => x.visible).map((x) => x.id);
+  const tilesHtml = tileIds.length
+    ? `<div class="tiles">${tileIds.map((id) => `<div class="tile" data-tile="${id}">${tile[id]()}</div>`).join('')}</div>`
+    : '';
   return `
     <div class="now-top">
       <div class="now-temp">${fmtTemp(c.tempC, u)}</div>
@@ -300,17 +337,7 @@ function nowHtml(m) {
     </div>
     <div class="now-text">${escapeHtml(c.text)}</div>
     <div class="now-sub">Feels like ${fmtTemp(c.feelsC, u)} · H ${fmtTemp(today?.high, u)} · L ${fmtTemp(today?.low, u)}</div>
-    <div class="now-source">${source}</div>
-    <div class="tiles">
-      <div class="tile"><span class="tile-label">Wind</span><span class="tile-value">${unitSplit(fmtWind(c.windKmh, u))} ${compass(c.windDir)}</span><span class="tile-sub">Gusts ${fmtWind(c.gustKmh, u)}</span></div>
-      <div class="tile"><span class="tile-label">Humidity</span><span class="tile-value">${c.humidity != null ? Math.round(c.humidity) + '%' : '–'}</span></div>
-      <div class="tile"><span class="tile-label">Pressure</span><span class="tile-value">${unitSplit(fmtPressure(c.pressure, u))}</span><span class="tile-sub trend">${trendIcon} ${trendText}</span></div>
-      <div class="tile"><span class="tile-label">Air quality</span>${aq
-        ? `<span class="tile-value">${Math.round(m.aq.usAqi)}</span><span class="tile-sub"><span class="status-dot status-${aq.status}" aria-hidden="true"></span>${aq.label}</span>`
-        : '<span class="tile-value">–</span>'}</div>
-      <div class="tile"><span class="tile-label">UV index</span><span class="tile-value">${today?.uv != null ? Math.round(today.uv) : '–'}</span><span class="tile-sub">${uvCategory(today?.uv)}</span></div>
-      <div class="tile"><span class="tile-label">Sun</span><span class="tile-value tile-small">↑ ${today ? fmtTime(today.sunrise, m.timezone) : '–'}</span><span class="tile-value tile-small">↓ ${today ? fmtTime(today.sunset, m.timezone) : '–'}</span></div>
-    </div>
+    ${tilesHtml}
     <div class="now-place">${fmtCoords(m.place.lat, m.place.lon)}${m.elevation != null ? ` · ${fmtElevation(m.elevation, u)}` : ''}</div>`;
 }
 
@@ -358,8 +385,7 @@ function footerHtml(m) {
   else if (m.nwsStatus === 'partial') note = '<p class="foot-note">Some NWS data didn’t load — gaps filled from Open-Meteo.</p>';
   return `${note}
     <p>Updated ${timeAgo(m.fetchedAt)} · ${escapeHtml(fmtWeekday(m.fetchedAt, m.timezone))} ${escapeHtml(fmtTime(m.fetchedAt, m.timezone))}</p>
-    <p class="foot-version">App version ${escapeHtml(BUILD)}</p>
-    <p>Weather data by <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo.com</a> (CC BY 4.0)${m.nwsStatus !== 'n/a' ? ' and the <a href="https://www.weather.gov/" target="_blank" rel="noopener">National Weather Service</a>' : ''}.</p>`;
+`;
 }
 
 function bindContent(main) {
@@ -381,11 +407,7 @@ $('#fav-btn').addEventListener('click', () => {
   renderHeader();
   renderPager();
 });
-$('#units-btn').addEventListener('click', () => {
-  state.units = state.units === 'us' ? 'metric' : 'us';
-  places.setUnits(state.units);
-  render();
-});
+$('#settings-btn').addEventListener('click', () => settings.open());
 $('#alert-dialog').addEventListener('click', (e) => {
   if (e.target.matches('#alert-dialog, .dlg-close')) $('#alert-dialog').close();
 });

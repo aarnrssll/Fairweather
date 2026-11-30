@@ -3,7 +3,7 @@
 // titles stay put. Tap (or hover with a mouse) to read every value for an hour.
 
 import {
-  convTemp, convWind, convPrecip, convPressure, convSnow, UNIT_SYSTEMS,
+  convTemp, convWind, convPrecip, convPressure, convSnow, unitLabels,
   fmtHour, fmtWeekday, fmtMonthDay, localHour, compass, codeKind, escapeHtml,
   fmtTemp, fmtWind, fmtPrecip, fmtPressure, fmtSnow,
 } from './format.js';
@@ -39,7 +39,7 @@ const rgb = (c) => `rgb(${c.map((v) => Math.round(v)).join(',')})`;
 
 /** Color for a temperature already in display units. */
 export function tempColorForUnits(v, units) {
-  return tempColor(units === 'us' ? v : v * 9 / 5 + 32);
+  return tempColor(units.temp === 'F' ? v : v * 9 / 5 + 32);
 }
 
 function niceStep(range, target) {
@@ -94,12 +94,12 @@ function starPath(cx, cy, r) {
 
 /**
  * Render into `root`. Returns a controller with select(index) and destroy().
- * `model` is the combined weather model; `units` is 'us' or 'metric'.
+ * `model` is the combined weather model; `units` is { temp, wind, precip, pressure } (see format.js).
  */
 export function renderMeteogram(root, model, units, { now = Date.now() } = {}) {
   const id = `mg${++uid}`;
   const tz = model.timezone;
-  const U = UNIT_SYSTEMS[units];
+  const U = unitLabels(units);
   const H = model.hourly;
 
   // Window: from local midnight today to the end of the forecast.
@@ -148,18 +148,18 @@ export function renderMeteogram(root, model, units, { now = Date.now() } = {}) {
   // Scales
   const tv = valid(temp);
   const tSpan = Math.max(...tv) - Math.min(...tv);
-  const tD = niceDomain(Math.min(...tv) - tSpan * 0.08, Math.max(...tv) + tSpan * 0.15, 4, { minRange: units === 'us' ? 20 : 10 });
+  const tD = niceDomain(Math.min(...tv) - tSpan * 0.08, Math.max(...tv) + tSpan * 0.15, 4, { minRange: units.temp === 'F' ? 20 : 10 });
   const yT = (v) => pT.bottom - ((v - tD.lo) / (tD.hi - tD.lo)) * (pT.bottom - pT.plotTop);
 
   const pTotal = rain.map((r, k) => r + showers[k] + snowW[k]);
-  const pD = niceDomain(0, Math.max(...pTotal), 3, { floorZero: true, minRange: units === 'us' ? 0.1 : 2.5 });
+  const pD = niceDomain(0, Math.max(...pTotal), 3, { floorZero: true, minRange: units.precip === 'in' ? 0.1 : 2.5 });
   const yP = (v) => pP.bottom - (v / pD.hi) * (pP.bottom - pP.plotTop);
 
-  const wD = niceDomain(0, Math.max(...valid(gust), ...valid(wind), 1), 3, { floorZero: true, minRange: units === 'us' ? 20 : 30 });
+  const wD = niceDomain(0, Math.max(...valid(gust), ...valid(wind), 1), 3, { floorZero: true, minRange: { mph: 20, kmh: 30, ms: 10, kn: 20 }[units.wind] || 20 });
   const yW = (v) => pW.bottom - (v / wD.hi) * (pW.bottom - pW.plotTop);
 
   const bv = valid(press);
-  const bD = niceDomain(Math.min(...bv), Math.max(...bv), 3, { minRange: units === 'us' ? 0.3 : 10 });
+  const bD = niceDomain(Math.min(...bv), Math.max(...bv), 3, { minRange: units.pressure === 'inHg' ? 0.3 : 10 });
   const yB = (v) => pB.bottom - ((v - bD.lo) / (bD.hi - bD.lo)) * (pB.bottom - pB.plotTop);
 
   const xs = idx.map((_, k) => xi(k));
@@ -183,7 +183,7 @@ export function renderMeteogram(root, model, units, { now = Date.now() } = {}) {
   const grid = (p, ticks, yf) => ticks.map((v) => `<line class="mg-grid" x1="0" x2="${W}" y1="${f1(yf(v))}" y2="${f1(yf(v))}"/>`).join('');
   g += grid(pT, tD.ticks, yT) + grid(pP, pD.ticks, yP) + grid(pW, wD.ticks, yW) + grid(pB, bD.ticks, yB);
   // Freezing line, slightly stronger
-  const freeze = units === 'us' ? 32 : 0;
+  const freeze = units.temp === 'F' ? 32 : 0;
   if (freeze > tD.lo && freeze < tD.hi) g += `<line class="mg-freeze" x1="0" x2="${W}" y1="${f1(yT(freeze))}" y2="${f1(yT(freeze))}"/>`;
 
   // Midnight separators + day header
@@ -216,7 +216,7 @@ export function renderMeteogram(root, model, units, { now = Date.now() } = {}) {
   let stops = '';
   for (let s = 0; s <= 20; s++) {
     const v = tD.lo + ((tD.hi - tD.lo) * s) / 20;
-    const vf = units === 'us' ? v : v * 9 / 5 + 32;
+    const vf = units.temp === 'F' ? v : v * 9 / 5 + 32;
     stops += `<stop offset="${(s / 20).toFixed(3)}" stop-color="${tempColor(vf)}"/>`;
   }
   g += `<defs><linearGradient id="${gradId}" gradientUnits="userSpaceOnUse" x1="0" x2="0" y1="${pT.bottom}" y2="${pT.plotTop}">${stops}</linearGradient></defs>`;
@@ -314,9 +314,9 @@ export function renderMeteogram(root, model, units, { now = Date.now() } = {}) {
   let a = '';
   const axisLabels = (ticks, yf, fmt) => ticks.map((v) => `<text class="mg-tick" x="${AXIS_W - 6}" y="${f1(yf(v) + 3.5)}" text-anchor="end">${fmt(v)}</text>`).join('');
   a += axisLabels(tD.ticks, yT, (v) => `${Math.round(v)}°`);
-  a += axisLabels(pD.ticks.filter((v) => v > 0 || pD.ticks.length < 3), yP, (v) => (units === 'us' ? (v >= 1 ? v.toFixed(1) : v.toFixed(2).replace(/^0/, '')) : (v % 1 ? v.toFixed(1) : v)));
+  a += axisLabels(pD.ticks.filter((v) => v > 0 || pD.ticks.length < 3), yP, (v) => (units.precip === 'in' ? (v >= 1 ? v.toFixed(1) : v.toFixed(2).replace(/^0/, '')) : (v % 1 ? v.toFixed(1) : v)));
   a += axisLabels(wD.ticks, yW, (v) => Math.round(v));
-  a += axisLabels(bD.ticks, yB, (v) => (units === 'us' ? v.toFixed(1) : Math.round(v)));
+  a += axisLabels(bD.ticks, yB, (v) => (units.pressure === 'inHg' ? v.toFixed(1) : Math.round(v)));
   ['High', 'Mid', 'Low'].forEach((l, r) => {
     a += `<text class="mg-tick mg-cloud-label" x="${AXIS_W - 6}" y="${pP.cloudTop + r * pP.cloudRow + 8.5}" text-anchor="end">${l}</text>`;
   });

@@ -150,6 +150,15 @@ async function newPage(browser, { seed, geo, colorScheme = 'light', sw = false, 
 const shot = async (page, name) => { if (SHOTS) await page.screenshot({ path: path.join(SHOTS, `${name}.png`), fullPage: true }); };
 const text = (page, sel) => page.locator(sel).first().innerText();
 const loaded = (page) => page.waitForSelector('.now-temp', { timeout: 10000 });
+/** Open Settings, read the About section, close Settings again. */
+async function about(page) {
+  await page.click('#settings-btn');
+  await page.waitForSelector('#settings.is-open');
+  const t = await page.locator('#about').innerText();
+  await page.click('#settings-done');
+  await page.waitForSelector('#settings', { state: 'hidden' });
+  return t;
+}
 
 async function main() {
   const server = spawn('python3', ['-m', 'http.server', String(PORT), '--bind', '127.0.0.1'], { cwd: ROOT, stdio: 'ignore' });
@@ -168,7 +177,21 @@ async function main() {
       await page.click('.alert');
       check((await text(page, '#alert-dialog')).includes('What to do'), 'alert details open with instructions');
       await page.click('.dlg-close');
-      check((await text(page, '.now-source')).includes('Observed at Granby'), 'current conditions come from the NWS station');
+      const ab = await about(page);
+      check(ab.includes('Observed at Granby') && ab.includes('Current conditions · Georgetown, CO'), 'About says current conditions come from the NWS station');
+      check(await page.locator('.now-source').count() === 0, 'the source line is no longer on the main screen');
+      // Sheets must cover the radar map (its layers use z-index up to 1000)
+      await page.locator('.radar-card').scrollIntoViewIfNeeded();
+      await page.click('#settings-btn');
+      await page.waitForTimeout(300);
+      const covered = await page.evaluate(() => {
+        const r = document.querySelector('.radar-map').getBoundingClientRect();
+        const el = document.elementFromPoint(r.left + r.width / 2, Math.min(r.top + r.height / 2, innerHeight - 20));
+        return !!el?.closest('#settings');
+      });
+      check(covered, 'Settings sheet covers the radar map');
+      await page.click('#settings-done');
+      await page.waitForSelector('#settings', { state: 'hidden' });
       check((await text(page, '.now-text')) === 'Light Snow', 'condition text from NWS observation');
       check(await page.locator('.mg-title').count() === 4, 'graph has 4 panels');
       check((await text(page, '.graph-card')).includes('Pressure (inHg)'), 'pressure panel in inHg');
@@ -206,7 +229,9 @@ async function main() {
       check(ro.includes(expTemp) && ro.includes(expP), `tapping the graph shows that hour's values (${expTemp}, ${expP})${ro.includes(expTemp) && ro.includes(expP) ? '' : ` — got: ${ro.replace(/\s+/g, ' ')}`}`);
       await page.click('.day-row >> nth=0');
       check((await text(page, '.day-details >> nth=0')).includes('National Weather Service'), 'day details use NWS forecast text');
-      check((await text(page, '.foot')).includes('National Weather Service'), 'footer credits NWS and Open-Meteo');
+      check(ab.includes('Open-Meteo.com') && ab.includes('CC BY 4.0') && ab.includes('National Weather Service') && ab.includes('RainViewer') && ab.includes('OpenStreetMap'), 'About credits all data sources');
+      check(/App version \S+/.test(ab), 'About shows the app version');
+      check(!(await text(page, '.foot')).includes('App version') && !(await text(page, '.foot')).includes('Weather data by'), 'version and credits are no longer in the footer');
       check(!(await page.locator('#content').innerText()).includes('Next 48 hours') && await page.locator('.hourly').count() === 0, 'no "Next 48 hours" card');
       await shot(page, 'us-light');
       // Radar (NOAA for the lower 48)
@@ -239,13 +264,53 @@ async function main() {
       await page.keyboard.press('Escape');
       check(await page.locator('.radar.is-full').count() === 0, 'Escape closes full-screen radar');
       await page.evaluate(() => { window.__radarNode = document.querySelector('.radar'); });
-      // Units toggle
-      await page.click('#units-btn');
-      check((await text(page, '.graph-card')).includes('Pressure (hPa)'), 'units toggle switches pressure to hPa');
-      check((await text(page, '.now-temp')).match(/^-?\d+°$/) && (await text(page, '#units-btn')) === '°C', 'units toggle switches to °C');
+      // ---- Settings: units per measurement ----
+      await page.click('#settings-btn');
+      await page.waitForSelector('#settings.is-open');
+      check(await page.locator('#units-list .setting-row').count() === 4, 'Settings lists 4 unit choices');
+      check(await page.locator('[data-preset="us"].is-on').count() === 1, 'US preset is selected by default');
+      await page.click('[data-unit="temp"][data-value="C"]');
+      const expC = await page.evaluate(() => `${Math.round(window.__wx.state.view.current.tempC)}°`);
+      check((await text(page, '.now-temp')) === expC, `temperature switches to °C on its own (${expC})`);
+      check((await text(page, '.graph-card')).includes('Temperature (°C)') && (await text(page, '.graph-card')).includes('Pressure (inHg)'), 'other units stay as they were (pressure still inHg)');
+      check(await page.locator('[data-preset].is-on').count() === 0, 'no preset highlighted for a mixed choice');
+      await page.click('[data-unit="wind"][data-value="ms"]');
+      check((await text(page, '[data-tile="wind"]')).includes('m/s') && (await text(page, '.graph-card')).includes('Wind (m/s)'), 'wind can be shown in m/s');
+      await page.click('[data-unit="wind"][data-value="kn"]');
+      check((await text(page, '[data-tile="wind"]')).includes('kn'), 'wind can be shown in knots');
+      await page.click('[data-preset="metric"]');
+      check((await text(page, '.graph-card')).includes('Pressure (hPa)') && (await text(page, '.graph-card')).includes('Wind (km/h)'), 'Metric preset switches every unit');
       check((await text(page, '.mg-readout')).includes('hPa'), 'graph readout follows units');
       check(await page.evaluate(() => document.querySelector('.radar') === window.__radarNode), 'radar map is kept (not reloaded) when switching units');
-      await page.click('#units-btn');
+      check(await page.locator('[data-preset="metric"][aria-pressed="true"]').count() === 1, 'Metric preset shows as selected');
+
+      // ---- Settings: main-screen sections ----
+      const sectionOrder = () => page.$$eval('#content [data-section]', (els) => els.map((e) => e.dataset.section).join(','));
+      check((await sectionOrder()) === 'radar,graph,daily', 'default section order: radar, graph, 7-day');
+      await page.click('#sections-list [data-id="daily"][data-move="-1"]');
+      await page.click('#sections-list [data-id="daily"][data-move="-1"]');
+      check((await sectionOrder()) === 'daily,radar,graph', `sections can be reordered (${await sectionOrder()})`);
+      await page.click('#sections-list label:has(input[data-id="radar"])');
+      check((await sectionOrder()) === 'daily,graph' && await page.locator('.radar').count() === 0, 'a section can be hidden (radar removed)');
+      // ---- Settings: condition tiles ----
+      const tileOrder = () => page.$$eval('#content [data-tile]', (els) => els.map((e) => e.dataset.tile).join(','));
+      check((await tileOrder()) === 'wind,humidity,pressure,aqi,uv,sun', 'default tile order');
+      await page.click('#tiles-list label:has(input[data-id="humidity"])');
+      for (let k = 0; k < 5; k++) await page.click('#tiles-list [data-id="sun"][data-move="-1"]').catch(() => {});
+      check((await tileOrder()) === 'sun,wind,pressure,aqi,uv', `tiles can be hidden and reordered (${await tileOrder()})`);
+      await shot(page, 'settings');
+      await page.click('#settings-done');
+      // Settings are remembered
+      await page.reload();
+      await loaded(page);
+      check((await sectionOrder()) === 'daily,graph' && (await tileOrder()) === 'sun,wind,pressure,aqi,uv' && (await text(page, '.graph-card')).includes('Pressure (hPa)'),
+        'settings are remembered after reopening the app');
+      await page.click('#settings-btn');
+      await page.click('#settings-reset');
+      check((await sectionOrder()) === 'radar,graph,daily' && (await tileOrder()) === 'wind,humidity,pressure,aqi,uv,sun', 'Reset restores the default layout');
+      check(await page.locator('.radar').count() === 1, 'radar comes back when shown again');
+      await page.click('[data-preset="us"]');
+      await page.click('#settings-done');
       check(errors.length === 0, `no page errors${errors.length ? `: ${errors.join(' | ')}` : ''}`);
       await context.close();
     }
@@ -257,7 +322,7 @@ async function main() {
       await page.goto(BASE);
       await loaded(page);
       await page.waitForFunction(() => window.__wx.state.model?.nwsStatus);
-      check((await text(page, '.now-source')).includes('Open-Meteo'), 'falls back to Open-Meteo for current conditions');
+      check((await about(page)).includes('Model estimate (Open-Meteo)'), 'falls back to Open-Meteo for current conditions (shown in About)');
       check(await page.locator('.alert').count() === 0, 'no alert banner when there are no alerts');
       check(errors.length === 0, 'no page errors');
       await context.close();
@@ -266,13 +331,13 @@ async function main() {
     // 2. Non-US place
     console.log('Non-US place (Open-Meteo only)');
     {
-      const { page, errors, context } = await newPage(browser, { seed: { 'wx.last': { type: 'place', place: LONDON } } });
+      const { page, errors, context } = await newPage(browser, { seed: { 'wx.last': { type: 'place', place: LONDON }, 'wx.units': 'metric' } });
       await page.goto(BASE);
       await loaded(page);
       await page.waitForFunction(() => window.__wx.state.model);
       check((await text(page, '.loc-name')) === 'London, United Kingdom', 'header shows "London, United Kingdom"');
-      check((await text(page, '.now-source')).includes('Open-Meteo'), 'current conditions from Open-Meteo');
-      check(!(await text(page, '.foot')).includes('National Weather Service'), 'no NWS credit outside the US');
+      check((await text(page, '.graph-card')).includes('Temperature (°C)') && (await text(page, '.graph-card')).includes('Pressure (hPa)'), 'an older saved "metric" setting carries over');
+      check((await about(page)).includes('Model estimate (Open-Meteo)'), 'current conditions from Open-Meteo (shown in About)');
       check(!(await text(page, '.foot')).includes('unavailable'), 'no "NWS unavailable" note outside the US');
       check(await page.locator('.mg-title').count() === 4, 'graph still has 4 panels');
       await page.waitForFunction(() => !document.querySelector('.radar-play')?.disabled);
@@ -289,7 +354,7 @@ async function main() {
       await loaded(page);
       await page.waitForFunction(() => window.__wx.state.model);
       check((await text(page, '.foot')).includes('NWS unavailable'), 'shows "NWS unavailable" note');
-      check((await text(page, '.now-source')).includes('Open-Meteo'), 'still shows Open-Meteo data');
+      check((await about(page)).includes('Model estimate (Open-Meteo)'), 'still shows Open-Meteo data');
       check(errors.length === 0, 'no page errors');
       await context.close();
     }
@@ -409,7 +474,7 @@ async function main() {
       await loaded(page);
       await page.waitForSelector('.status');
       check((await text(page, '.status')).includes('No connection · showing weather saved 3 hr ago'), `status explains it's saved data (${await text(page, '.status')})`);
-      check((await text(page, '.now-source')).includes('Forecast for this hour'), 'current conditions switch to the forecast for this hour when the saved reading is old');
+      check((await about(page)).includes('Forecast for this hour'), 'current conditions switch to the forecast for this hour when the saved reading is old');
       const nowT = await page.evaluate(() => {
         const v = window.__wx.state.view;
         const H = v.hourly;
@@ -472,21 +537,21 @@ async function main() {
         await page.evaluate(() => navigator.serviceWorker.ready);
         await page.reload();
         await loaded(page);
-        check((await text(page, '.foot')).includes('App version aaa111'), 'footer shows the app version');
+        check((await about(page)).includes('App version aaa111'), 'About shows the app version');
         // Deploy a new version, then bring the app back to the foreground.
         deploy('bbb222');
         const reloaded = page.waitForEvent('load', { timeout: 15000 }).then(() => true, () => false);
         await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
         check(await reloaded, 'app reloads itself when a new version is installed');
         await loaded(page);
-        check((await text(page, '.foot')).includes('App version bbb222'), `the new version is running (${await text(page, '.foot-version')})`);
+        check((await about(page)).includes('App version bbb222'), 'the new version is running');
         const cacheNames = await page.evaluate(() => caches.keys());
         check(cacheNames.length === 1 && cacheNames[0] === 'wx-bbb222', `old saved app files are cleared (${cacheNames.join(', ')})`);
         // Offline after the update: the new version opens from the saved copy
         await context.setOffline(true);
         await page.reload();
         await loaded(page);
-        check((await text(page, '.foot')).includes('App version bbb222'), 'offline, the updated version opens from the saved copy');
+        check((await about(page)).includes('App version bbb222'), 'offline, the updated version opens from the saved copy');
         const real = errors.filter((e) => !/Failed to load resource|ERR_INTERNET_DISCONNECTED/.test(e));
         check(real.length === 0, `no page errors${real.length ? `: ${real.join(' | ')}` : ''}`);
         await context.close();
