@@ -8,12 +8,13 @@ import { ICON } from './icons.js';
 const UNIT_ROWS = [['temp', 'Temperature'], ['wind', 'Wind'], ['precip', 'Precipitation'], ['pressure', 'Pressure']];
 const sameUnits = (a, b) => Object.keys(UNIT_OPTIONS).every((k) => a[k] === b[k]);
 
-export function createSettingsSheet({ getUnits, setUnits, getLayout, setLayout }) {
+export function createSettingsSheet({ getUnits, setUnits, getLayout, setLayout, getAbout }) {
   const sheet = document.getElementById('settings');
   const unitsList = sheet.querySelector('#units-list');
   const sectionsList = sheet.querySelector('#sections-list');
   const tilesList = sheet.querySelector('#tiles-list');
   const presets = sheet.querySelectorAll('[data-preset]');
+  const aboutList = sheet.querySelector('#about');
   let opener = null;
 
   function open() {
@@ -38,6 +39,33 @@ export function createSettingsSheet({ getUnits, setUnits, getLayout, setLayout }
     renderUnits();
     renderOrder(sectionsList, 'sections', SECTIONS);
     renderOrder(tilesList, 'tiles', TILES);
+    renderAbout();
+  }
+
+  // ---- About ----
+  const link = (href, text) => `<a href="${href}" target="_blank" rel="noopener">${text}</a>`;
+  function renderAbout() {
+    const a = getAbout();
+    aboutList.innerHTML = `
+      <li class="about-item">
+        <span class="row-title">Weather</span>
+        <span class="row-sub" id="about-version">App version ${escapeHtml(a.build)}</span>
+      </li>
+      ${a.source ? `<li class="about-item" id="about-current">
+        <span class="row-title">Current conditions · ${escapeHtml(a.place)}</span>
+        <span class="row-sub">${escapeHtml(a.source)}</span>
+      </li>` : ''}
+      <li class="about-item" id="about-credits">
+        <span class="row-title">Data sources</span>
+        <ul class="about-credits">
+          <li>Forecast, graph, air quality and place search: weather data by ${link('https://open-meteo.com/', 'Open-Meteo.com')}
+            (${link('https://creativecommons.org/licenses/by/4.0/', 'CC BY 4.0')})</li>
+          <li>US observations, forecast text and alerts: ${link('https://www.weather.gov/', 'National Weather Service')} (NOAA)</li>
+          <li>Radar: ${link('https://www.weather.gov/', 'NOAA/NWS')} in the lower 48 states, ${link('https://www.rainviewer.com/', 'RainViewer')} elsewhere</li>
+          <li>Map: © ${link('https://www.openstreetmap.org/copyright', 'OpenStreetMap')} contributors, drawn with ${link('https://leafletjs.com/', 'Leaflet')}</li>
+          <li>Place names outside the US: ${link('https://www.bigdatacloud.com/', 'BigDataCloud')}</li>
+        </ul>
+      </li>`;
   }
 
   // ---- Units ----

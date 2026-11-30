@@ -43,7 +43,23 @@ const settings = createSettingsSheet({
   setUnits: (u) => { places.setUnits(u); state.units = places.getUnits(); render(); },
   getLayout: () => places.getLayout(),
   setLayout: (l) => { places.setLayout(l); state.layout = places.getLayout(); render(); },
+  getAbout,
 });
+
+/** Facts for Settings → About: version, and where the current conditions come from. */
+function getAbout() {
+  const v = state.view;
+  const info = { build: BUILD, place: null, source: null };
+  if (!v || !state.selection) return info;
+  const c = v.current;
+  info.place = places.placeLabel(state.selection.place);
+  info.source = c.source === 'NWS'
+    ? `Observed at ${c.station}, ${timeAgo(c.time)} (National Weather Service)`
+    : c.source === 'Forecast'
+      ? `Forecast for this hour, from weather saved ${timeAgo(v.fetchedAt)} (Open-Meteo)`
+      : 'Model estimate (Open-Meteo)';
+  return info;
+}
 
 // ---------------- Selection & loading ----------------
 
@@ -300,11 +316,6 @@ function nowHtml(m) {
   const trendIcon = c.pressureTrend ? { rising: ICON.arrowUp, falling: ICON.arrowDown, steady: ICON.arrowFlat }[c.pressureTrend.dir] : '';
   const trendText = c.pressureTrend ? { rising: 'Rising', falling: 'Falling', steady: 'Steady' }[c.pressureTrend.dir] : '';
   const aq = m.aq ? aqiCategory(m.aq.usAqi) : null;
-  const source = c.source === 'NWS'
-    ? `Observed at ${escapeHtml(c.station)} · ${timeAgo(c.time)} · NWS`
-    : c.source === 'Forecast'
-      ? `Forecast for this hour · saved ${timeAgo(m.fetchedAt)}`
-      : 'Model estimate · Open-Meteo';
   const tile = {
     wind: () => `<span class="tile-label">Wind</span><span class="tile-value">${unitSplit(fmtWind(c.windKmh, u))} ${compass(c.windDir)}</span><span class="tile-sub">Gusts ${fmtWind(c.gustKmh, u)}</span>`,
     humidity: () => `<span class="tile-label">Humidity</span><span class="tile-value">${c.humidity != null ? Math.round(c.humidity) + '%' : '–'}</span>`,
@@ -326,7 +337,6 @@ function nowHtml(m) {
     </div>
     <div class="now-text">${escapeHtml(c.text)}</div>
     <div class="now-sub">Feels like ${fmtTemp(c.feelsC, u)} · H ${fmtTemp(today?.high, u)} · L ${fmtTemp(today?.low, u)}</div>
-    <div class="now-source">${source}</div>
     ${tilesHtml}
     <div class="now-place">${fmtCoords(m.place.lat, m.place.lon)}${m.elevation != null ? ` · ${fmtElevation(m.elevation, u)}` : ''}</div>`;
 }
@@ -375,8 +385,7 @@ function footerHtml(m) {
   else if (m.nwsStatus === 'partial') note = '<p class="foot-note">Some NWS data didn’t load — gaps filled from Open-Meteo.</p>';
   return `${note}
     <p>Updated ${timeAgo(m.fetchedAt)} · ${escapeHtml(fmtWeekday(m.fetchedAt, m.timezone))} ${escapeHtml(fmtTime(m.fetchedAt, m.timezone))}</p>
-    <p class="foot-version">App version ${escapeHtml(BUILD)}</p>
-    <p>Weather data by <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo.com</a> (CC BY 4.0)${m.nwsStatus !== 'n/a' ? ' and the <a href="https://www.weather.gov/" target="_blank" rel="noopener">National Weather Service</a>' : ''}.</p>`;
+`;
 }
 
 function bindContent(main) {

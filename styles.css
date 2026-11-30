@@ -199,7 +199,6 @@ main.slide-right { animation: slideR .25s ease-out; }
 .now-temp { font-size: 72px; font-weight: 300; line-height: 1; letter-spacing: -0.02em; }
 .now-text { font-size: 20px; font-weight: 600; margin-top: 4px; }
 .now-sub { color: var(--text-secondary); margin-top: 2px; }
-.now-source { color: var(--text-secondary); font-size: 12px; margin-top: 6px; }
 .now-place { color: var(--text-secondary); font-size: 12px; margin-top: 12px; }
 .tiles { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 14px; }
 .tile { background: var(--surface-2); border-radius: 12px; padding: 10px; display: grid; align-content: start; gap: 2px; min-width: 0; }
@@ -425,3 +424,9 @@ body.radar-full { overflow: hidden; }
 .order-row.is-hidden .row-title { color: var(--text-secondary); }
 .settings-note { margin: 0 2px 6px; font-size: 13px; color: var(--text-secondary); }
 .settings-reset { display: block; margin: 4px auto 0; }
+.about-item { display: grid; gap: 2px; padding: 12px 14px; }
+.about-item .row-sub { white-space: normal; }
+.about-credits { margin: 4px 0 0; padding-left: 18px; font-size: 13px; color: var(--text-secondary); }
+.about-credits li { margin: 3px 0; }
+/* Keep the map library's internal layers (z-index up to 1000) inside the map, below sheets and dialogs. */
+.radar-map { position: relative; isolation: isolate; z-index: 0; }
