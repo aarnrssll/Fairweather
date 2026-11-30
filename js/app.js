@@ -3,6 +3,7 @@
 import * as places from './places.js';
 import { loadWeather, nowIndex } from './weather.js';
 import { renderMeteogram, tempColorForUnits } from './meteogram.js';
+import { mountRadar } from './radar.js';
 import { createLocationsSheet } from './locations-sheet.js';
 import { weatherIcon, ICON } from './icons.js';
 import {
@@ -110,6 +111,10 @@ function render() {
   main.innerHTML = `
     <section id="alerts" aria-label="Weather alerts">${alertsHtml(m)}</section>
     <section class="card now" aria-label="Current conditions">${nowHtml(m)}</section>
+    <section class="card radar-card" aria-labelledby="radar-h">
+      <h2 id="radar-h">Radar</h2>
+      <div id="radar"></div>
+    </section>
     <section class="card graph-card" aria-labelledby="graph-h">
       <h2 id="graph-h">Forecast graph</h2>
       <div id="graph"></div>
@@ -124,6 +129,7 @@ function render() {
     </section>
     <footer class="foot">${footerHtml(m)}</footer>`;
   drawGraph();
+  mountRadar(document.getElementById('radar'), m.place, m.timezone);
   bindContent(main);
 }
 
@@ -368,7 +374,7 @@ $('#alert-dialog').addEventListener('click', (e) => {
 
 let touch = null;
 document.addEventListener('touchstart', (e) => {
-  if (document.body.classList.contains('sheet-open') || e.touches.length !== 1) { touch = null; return; }
+  if (document.body.classList.contains('sheet-open') || document.body.classList.contains('radar-full') || e.touches.length !== 1) { touch = null; return; }
   const t = e.touches[0];
   touch = {
     x: t.clientX, y: t.clientY, dx: 0, dy: 0,
@@ -422,7 +428,7 @@ function refresh() {
 
 // Keyboard: left/right arrows switch places when not inside a scroller.
 document.addEventListener('keydown', (e) => {
-  if (e.target.closest('input, .hscroll, dialog') || document.body.classList.contains('sheet-open')) return;
+  if (e.target.closest('input, .hscroll, dialog, .radar') || document.body.classList.contains('sheet-open') || document.body.classList.contains('radar-full')) return;
   if (e.key === 'ArrowRight') swipe(1);
   if (e.key === 'ArrowLeft') swipe(-1);
 });

@@ -371,3 +371,37 @@ main.slide-right { animation: slideR .25s ease-out; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
 }
+
+/* ---------- Radar ---------- */
+.radar-card { padding-bottom: 12px; }
+.radar { position: relative; }
+.radar-map {
+  height: 300px; border-radius: 12px; overflow: hidden;
+  background: var(--surface-2); border: 1px solid var(--border);
+}
+.radar-bar { display: flex; align-items: center; gap: 6px; margin-top: 8px; }
+.radar-play, .radar-expand { color: var(--text-primary); background: var(--surface-2); min-width: 40px; min-height: 40px; }
+.radar-slider { flex: 1; min-width: 60px; accent-color: var(--accent); }
+.radar-time { font-size: 13px; color: var(--text-secondary); white-space: nowrap; min-width: 9.5em; text-align: right; font-variant-numeric: tabular-nums; }
+.radar-legend { display: flex; align-items: center; gap: 8px; margin-top: 6px; font-size: 12px; color: var(--text-secondary); }
+.radar-scale { flex: 1; height: 6px; border-radius: 3px; }
+/* NWS reflectivity colors (light → heavy) */
+.radar-scale-noaa { background: linear-gradient(90deg, #04e9e7, #019ff4, #0300f4, #02fd02, #01c501, #008e00, #fdf802, #e5bc00, #fd9500, #fd0000, #d40000, #bc0000, #f800fd); }
+/* RainViewer "Universal Blue" (light → heavy) */
+.radar-scale-rainviewer { background: linear-gradient(90deg, #e6dfcc, #9fd5f2, #4ea6e6, #1d63c9, #f5d800, #ff9800, #ef2f00, #c40085); }
+.radar-msg { margin: 8px 2px 0; font-size: 14px; color: var(--text-secondary); }
+.radar .leaflet-container { font: 12px/1.4 var(--font); background: var(--surface-2); }
+.radar .leaflet-control-attribution { font-size: 10px; background: color-mix(in srgb, var(--surface-1) 80%, transparent); color: var(--text-secondary); }
+.radar .leaflet-control-attribution a { color: var(--text-secondary); }
+.radar .leaflet-bar a { background: var(--surface-1); color: var(--text-primary); border-bottom-color: var(--grid); }
+
+/* Full screen */
+.radar.is-full {
+  position: fixed; inset: 0; z-index: 60; background: var(--page);
+  display: flex; flex-direction: column;
+  padding: calc(env(safe-area-inset-top) + 8px) 12px calc(env(safe-area-inset-bottom) + 10px);
+}
+.radar.is-full .radar-map { flex: 1; height: auto; }
+body.radar-full { overflow: hidden; }
+.radar .radar-base { filter: saturate(0.55) contrast(0.95); }
+.radar.is-dark .radar-base { filter: invert(1) hue-rotate(180deg) saturate(0.35) brightness(0.85) contrast(0.9); }

@@ -14,6 +14,8 @@ last forecast it loaded.
   - barometric pressure
 
   Tap the graph to read every value for that hour; scroll sideways to see the whole week.
+- **Radar map:** the last 2 hours of radar around the place, with play/pause, a time slider and a
+  full-screen mode you can pan and zoom. NOAA/NWS radar for the lower 48 states, RainViewer elsewhere.
 - **Next 48 hours** and a **7-day forecast**. Tap a day to read the National Weather Service forecast text.
 - **Severe weather alerts** (US) as a banner; tap for full details and instructions.
 - **Locations:** use your current location, search by city, "City, State" or ZIP code, and save
@@ -26,6 +28,11 @@ last forecast it loaded.
 | [National Weather Service](https://www.weather.gov/documentation/services-web-API) (NOAA), US only | Observed current conditions from a nearby station (within 30 km, under 90 minutes old), forecast text, alerts, place names for your location |
 | [Open-Meteo](https://open-meteo.com/) (CC BY 4.0) | Hourly and daily forecast, the forecast graph, air quality, place search; also current conditions outside the US or when NWS is unavailable |
 | [BigDataCloud](https://www.bigdatacloud.com/) reverse geocoding | Place name for your location outside the US |
+| [NOAA/NWS MRMS radar](https://opengeo.ncep.noaa.gov/) | Radar for the lower 48 states (base reflectivity, every ~2 min) |
+| [RainViewer](https://www.rainviewer.com/api.html) | Radar outside the lower 48 (free for personal use, with credit) |
+| [OpenStreetMap](https://www.openstreetmap.org/copyright) | Base map under the radar |
+
+The map uses [Leaflet](https://leafletjs.com/) 1.9.4, included in `vendor/leaflet` (BSD-2-Clause).
 
 ## Install on your iPhone
 1. Open **https://aarnrssll.github.io/The-App/** in Safari.
@@ -54,6 +61,7 @@ tests/record-fixtures.sh          # re-record the API responses the test replays
 | `js/meteogram.js` | The forecast graph (hand-drawn SVG) |
 | `js/weather.js` | Combines NWS and Open-Meteo into one model |
 | `js/sources/nws.js`, `js/sources/openmeteo.js` | API clients |
+| `js/radar.js` | Radar map (Leaflet + NOAA/RainViewer) |
 | `js/places.js`, `js/locations-sheet.js` | Current location, search, favorites |
 | `js/format.js`, `js/icons.js` | Units, formatting, weather icons |
 | `sw.js` | Service worker (offline app shell) |
