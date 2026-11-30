@@ -239,13 +239,53 @@ async function main() {
       await page.keyboard.press('Escape');
       check(await page.locator('.radar.is-full').count() === 0, 'Escape closes full-screen radar');
       await page.evaluate(() => { window.__radarNode = document.querySelector('.radar'); });
-      // Units toggle
-      await page.click('#units-btn');
-      check((await text(page, '.graph-card')).includes('Pressure (hPa)'), 'units toggle switches pressure to hPa');
-      check((await text(page, '.now-temp')).match(/^-?\d+°$/) && (await text(page, '#units-btn')) === '°C', 'units toggle switches to °C');
+      // ---- Settings: units per measurement ----
+      await page.click('#settings-btn');
+      await page.waitForSelector('#settings.is-open');
+      check(await page.locator('#units-list .setting-row').count() === 4, 'Settings lists 4 unit choices');
+      check(await page.locator('[data-preset="us"].is-on').count() === 1, 'US preset is selected by default');
+      await page.click('[data-unit="temp"][data-value="C"]');
+      const expC = await page.evaluate(() => `${Math.round(window.__wx.state.view.current.tempC)}°`);
+      check((await text(page, '.now-temp')) === expC, `temperature switches to °C on its own (${expC})`);
+      check((await text(page, '.graph-card')).includes('Temperature (°C)') && (await text(page, '.graph-card')).includes('Pressure (inHg)'), 'other units stay as they were (pressure still inHg)');
+      check(await page.locator('[data-preset].is-on').count() === 0, 'no preset highlighted for a mixed choice');
+      await page.click('[data-unit="wind"][data-value="ms"]');
+      check((await text(page, '[data-tile="wind"]')).includes('m/s') && (await text(page, '.graph-card')).includes('Wind (m/s)'), 'wind can be shown in m/s');
+      await page.click('[data-unit="wind"][data-value="kn"]');
+      check((await text(page, '[data-tile="wind"]')).includes('kn'), 'wind can be shown in knots');
+      await page.click('[data-preset="metric"]');
+      check((await text(page, '.graph-card')).includes('Pressure (hPa)') && (await text(page, '.graph-card')).includes('Wind (km/h)'), 'Metric preset switches every unit');
       check((await text(page, '.mg-readout')).includes('hPa'), 'graph readout follows units');
       check(await page.evaluate(() => document.querySelector('.radar') === window.__radarNode), 'radar map is kept (not reloaded) when switching units');
-      await page.click('#units-btn');
+      check(await page.locator('[data-preset="metric"][aria-pressed="true"]').count() === 1, 'Metric preset shows as selected');
+
+      // ---- Settings: main-screen sections ----
+      const sectionOrder = () => page.$$eval('#content [data-section]', (els) => els.map((e) => e.dataset.section).join(','));
+      check((await sectionOrder()) === 'radar,graph,daily', 'default section order: radar, graph, 7-day');
+      await page.click('#sections-list [data-id="daily"][data-move="-1"]');
+      await page.click('#sections-list [data-id="daily"][data-move="-1"]');
+      check((await sectionOrder()) === 'daily,radar,graph', `sections can be reordered (${await sectionOrder()})`);
+      await page.click('#sections-list label:has(input[data-id="radar"])');
+      check((await sectionOrder()) === 'daily,graph' && await page.locator('.radar').count() === 0, 'a section can be hidden (radar removed)');
+      // ---- Settings: condition tiles ----
+      const tileOrder = () => page.$$eval('#content [data-tile]', (els) => els.map((e) => e.dataset.tile).join(','));
+      check((await tileOrder()) === 'wind,humidity,pressure,aqi,uv,sun', 'default tile order');
+      await page.click('#tiles-list label:has(input[data-id="humidity"])');
+      for (let k = 0; k < 5; k++) await page.click('#tiles-list [data-id="sun"][data-move="-1"]').catch(() => {});
+      check((await tileOrder()) === 'sun,wind,pressure,aqi,uv', `tiles can be hidden and reordered (${await tileOrder()})`);
+      await shot(page, 'settings');
+      await page.click('#settings-done');
+      // Settings are remembered
+      await page.reload();
+      await loaded(page);
+      check((await sectionOrder()) === 'daily,graph' && (await tileOrder()) === 'sun,wind,pressure,aqi,uv' && (await text(page, '.graph-card')).includes('Pressure (hPa)'),
+        'settings are remembered after reopening the app');
+      await page.click('#settings-btn');
+      await page.click('#settings-reset');
+      check((await sectionOrder()) === 'radar,graph,daily' && (await tileOrder()) === 'wind,humidity,pressure,aqi,uv,sun', 'Reset restores the default layout');
+      check(await page.locator('.radar').count() === 1, 'radar comes back when shown again');
+      await page.click('[data-preset="us"]');
+      await page.click('#settings-done');
       check(errors.length === 0, `no page errors${errors.length ? `: ${errors.join(' | ')}` : ''}`);
       await context.close();
     }
@@ -266,11 +306,12 @@ async function main() {
     // 2. Non-US place
     console.log('Non-US place (Open-Meteo only)');
     {
-      const { page, errors, context } = await newPage(browser, { seed: { 'wx.last': { type: 'place', place: LONDON } } });
+      const { page, errors, context } = await newPage(browser, { seed: { 'wx.last': { type: 'place', place: LONDON }, 'wx.units': 'metric' } });
       await page.goto(BASE);
       await loaded(page);
       await page.waitForFunction(() => window.__wx.state.model);
       check((await text(page, '.loc-name')) === 'London, United Kingdom', 'header shows "London, United Kingdom"');
+      check((await text(page, '.graph-card')).includes('Temperature (°C)') && (await text(page, '.graph-card')).includes('Pressure (hPa)'), 'an older saved "metric" setting carries over');
       check((await text(page, '.now-source')).includes('Open-Meteo'), 'current conditions from Open-Meteo');
       check(!(await text(page, '.foot')).includes('National Weather Service'), 'no NWS credit outside the US');
       check(!(await text(page, '.foot')).includes('unavailable'), 'no "NWS unavailable" note outside the US');
