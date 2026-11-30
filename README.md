@@ -1,1 +1,59 @@
-# The-App
+# The-App: Weather
+
+A weather app for iPhone that installs from Safari, with no App Store needed. It's a web app (PWA), so it
+works on any phone or computer, opens full-screen from the Home Screen, and keeps working offline with the
+last forecast it loaded.
+
+## What it shows
+- **Current conditions:** temperature, feels-like, wind and gusts, humidity, barometric pressure with a
+  rising/steady/falling trend, air quality, UV index, sunrise and sunset.
+- **Forecast graph:** 7 days, hour by hour, in four panels on one time axis:
+  - temperature, with daily highs and lows and weather icons
+  - precipitation (rain, showers, snow) with low, mid and high cloud cover
+  - wind speed, gusts and direction arrows
+  - barometric pressure
+
+  Tap the graph to read every value for that hour; scroll sideways to see the whole week.
+- **Next 48 hours** and a **7-day forecast**. Tap a day to read the National Weather Service forecast text.
+- **Severe weather alerts** (US) as a banner; tap for full details and instructions.
+- **Locations:** use your current location, search by city, "City, State" or ZIP code, and save
+  **favorites**. Swipe left or right to move between them. Favorites are stored on the phone.
+- US (°F, mph, in, inHg) or metric (°C, km/h, mm, hPa) units: tap the °F/°C button.
+
+## Data sources (all free, no API keys)
+| Source | Used for |
+|---|---|
+| [National Weather Service](https://www.weather.gov/documentation/services-web-API) (NOAA), US only | Observed current conditions from a nearby station (within 30 km, under 90 minutes old), forecast text, alerts, place names for your location |
+| [Open-Meteo](https://open-meteo.com/) (CC BY 4.0) | Hourly and daily forecast, the forecast graph, air quality, place search; also current conditions outside the US or when NWS is unavailable |
+| [BigDataCloud](https://www.bigdatacloud.com/) reverse geocoding | Place name for your location outside the US |
+
+## Install on your iPhone
+1. Open **https://aarnrssll.github.io/The-App/** in Safari.
+2. Tap the **Share** button, then **Add to Home Screen**.
+3. Open it from the new icon. Allow location access when asked if you want "Current location".
+
+## Publishing (one-time setup)
+The site deploys to GitHub Pages automatically on every push to `main` (`.github/workflows/pages.yml`).
+1. On a free GitHub plan the repository must be **public** for Pages to work.
+2. Repository **Settings → Pages → Build and deployment → Source: GitHub Actions**.
+3. Merge to `main` (or run the workflow from the Actions tab).
+
+When you change app files, bump `VERSION` in `sw.js` so phones pick up the new version. It arrives on the
+next launch after the update downloads.
+
+## Development
+Plain HTML, CSS and JavaScript modules, with no build step and no dependencies.
+```
+python3 -m http.server 8000       # then open http://localhost:8000
+node tests/smoke.mjs              # end-to-end test (needs Playwright + Chromium)
+tests/record-fixtures.sh          # re-record the API responses the test replays
+```
+| File | What it does |
+|---|---|
+| `js/app.js` | App state, rendering, gestures (swipe, pull to refresh) |
+| `js/meteogram.js` | The forecast graph (hand-drawn SVG) |
+| `js/weather.js` | Combines NWS and Open-Meteo into one model |
+| `js/sources/nws.js`, `js/sources/openmeteo.js` | API clients |
+| `js/places.js`, `js/locations-sheet.js` | Current location, search, favorites |
+| `js/format.js`, `js/icons.js` | Units, formatting, weather icons |
+| `sw.js` | Service worker (offline app shell) |

@@ -1,0 +1,472 @@
+// App shell: picks a place, loads weather, renders every section, handles gestures.
+
+import * as places from './places.js';
+import { loadWeather, nowIndex } from './weather.js';
+import { renderMeteogram, tempColorForUnits } from './meteogram.js';
+import { createLocationsSheet } from './locations-sheet.js';
+import { weatherIcon, ICON } from './icons.js';
+import {
+  fmtTemp, fmtWind, fmtPressure, fmtPrecip, fmtTime, fmtHour, fmtWeekday, fmtCoords, fmtElevation,
+  compass, codeKind, codeText, aqiCategory, uvCategory, timeAgo, escapeHtml, convTemp,
+} from './format.js';
+
+const STALE_MS = 10 * 60 * 1000;
+const $ = (s) => document.querySelector(s);
+
+const state = {
+  units: places.getUnits(),
+  selection: null, // { type: 'current' | 'place', place }
+  model: null,
+  offline: false,
+  error: null,
+  loading: false,
+  seq: 0,
+  graph: null,
+};
+
+const sheet = createLocationsSheet({
+  onSelect: (sel) => select(sel),
+  onFavoritesChanged: () => { renderHeader(); renderPager(); },
+  getUnits: () => state.units,
+  getSelection: () => state.selection,
+});
+
+// ---------------- Selection & loading ----------------
+
+function select(sel, { refresh = true } = {}) {
+  state.selection = sel;
+  places.setLast(sel);
+  state.error = null;
+  state.offline = false;
+  const cached = places.getCachedWeather(sel.place);
+  state.model = cached && cached.version === 1 ? cached : null;
+  render();
+  if (refresh) load();
+}
+
+async function load() {
+  const sel = state.selection;
+  if (!sel) return;
+  const seq = ++state.seq;
+  state.loading = true;
+  renderStatus();
+  try {
+    const model = await loadWeather(sel.place);
+    if (seq !== state.seq) return;
+    // A current-location place gets its name from the lookup; keep it.
+    if (sel.type === 'current' && sel.place.name) model.place.name = sel.place.name;
+    state.model = model;
+    state.offline = false;
+    state.error = null;
+    places.setCachedWeather(sel.place, model);
+  } catch (e) {
+    if (seq !== state.seq) return;
+    if (state.model) state.offline = true;
+    else state.error = navigator.onLine === false ? 'You’re offline, and there’s no saved forecast for this place yet.' : 'Couldn’t load the forecast. Pull down to try again.';
+  } finally {
+    if (seq === state.seq) {
+      state.loading = false;
+      render();
+    }
+  }
+}
+
+async function refreshCurrentLocation() {
+  try {
+    const place = await places.locate();
+    if (state.selection?.type === 'current') {
+      const moved = places.placeId(place) !== places.placeId(state.selection.place);
+      state.selection = { type: 'current', place };
+      if (moved) select(state.selection);
+      else load();
+    }
+  } catch (e) {
+    // Keep showing the last known location; just refresh its forecast.
+    if (state.selection?.type === 'current') load();
+  }
+}
+
+// ---------------- Rendering ----------------
+
+function render() {
+  renderHeader();
+  renderPager();
+  renderStatus();
+  const main = $('#content');
+  if (!state.selection) {
+    main.innerHTML = welcomeHtml();
+    main.querySelector('#welcome-locate').addEventListener('click', startWithLocation);
+    main.querySelector('#welcome-search').addEventListener('click', () => sheet.open());
+    return;
+  }
+  if (!state.model) {
+    main.innerHTML = state.error
+      ? `<div class="empty"><p>${escapeHtml(state.error)}</p><button class="btn" id="retry" type="button">Try again</button></div>`
+      : `<div class="empty"><div class="spinner" aria-hidden="true"></div><p>Loading forecast…</p></div>`;
+    main.querySelector('#retry')?.addEventListener('click', load);
+    return;
+  }
+  const m = state.model;
+  main.innerHTML = `
+    <section id="alerts" aria-label="Weather alerts">${alertsHtml(m)}</section>
+    <section class="card now" aria-label="Current conditions">${nowHtml(m)}</section>
+    <section class="card graph-card" aria-labelledby="graph-h">
+      <h2 id="graph-h">Forecast graph</h2>
+      <div id="graph"></div>
+    </section>
+    <section class="card" aria-labelledby="hourly-h">
+      <h2 id="hourly-h">Next 48 hours</h2>
+      <div class="hourly hscroll" tabindex="0">${hourlyHtml(m)}</div>
+    </section>
+    <section class="card" aria-labelledby="daily-h">
+      <h2 id="daily-h">7-day forecast</h2>
+      <ul class="daily">${dailyHtml(m)}</ul>
+    </section>
+    <footer class="foot">${footerHtml(m)}</footer>`;
+  drawGraph();
+  bindContent(main);
+}
+
+function drawGraph() {
+  const el = document.getElementById('graph');
+  if (!el || !state.model) return;
+  const prevScroll = el.querySelector('.mg-scroll')?.scrollLeft;
+  state.graph = renderMeteogram(el, state.model, state.units);
+  if (prevScroll != null) el.querySelector('.mg-scroll').scrollLeft = prevScroll;
+}
+
+function renderHeader() {
+  const sel = state.selection;
+  const btn = $('#loc-btn');
+  const name = sel ? places.placeLabel(sel.place) : 'Choose a place';
+  btn.querySelector('.loc-name').textContent = name || 'Current location';
+  btn.querySelector('.loc-pin').innerHTML = sel?.type === 'current' ? ICON.locate : '';
+  const fav = $('#fav-btn');
+  if (!sel || sel.type === 'current') {
+    fav.hidden = true;
+  } else {
+    fav.hidden = false;
+    const on = places.isFavorite(sel.place);
+    fav.innerHTML = on ? ICON.starFilled : ICON.star;
+    fav.classList.toggle('is-on', on);
+    fav.setAttribute('aria-pressed', String(on));
+    fav.setAttribute('aria-label', on ? 'Remove from favorites' : 'Add to favorites');
+  }
+  $('#units-btn').textContent = state.units === 'us' ? '°F' : '°C';
+  $('#units-btn').setAttribute('aria-label', `Units: ${state.units === 'us' ? 'US (°F, mph, inches)' : 'metric (°C, km/h, mm)'}. Tap to switch.`);
+}
+
+function pagerList() {
+  const list = [];
+  const cur = places.getSavedCurrentPlace();
+  if (cur) list.push({ type: 'current', place: cur });
+  for (const f of places.getFavorites()) list.push({ type: 'place', place: f });
+  return list;
+}
+function pagerIndex(list) {
+  const sel = state.selection;
+  if (!sel) return -1;
+  if (sel.type === 'current') return list.findIndex((x) => x.type === 'current');
+  return list.findIndex((x) => x.type === 'place' && places.placeId(x.place) === places.placeId(sel.place));
+}
+function renderPager() {
+  const list = pagerList();
+  const i = pagerIndex(list);
+  const el = $('#pager');
+  if (list.length < 2) { el.innerHTML = ''; return; }
+  el.innerHTML = list.map((x, k) => `<span class="dot${k === i ? ' is-on' : ''}${x.type === 'current' ? ' is-loc' : ''}"></span>`).join('');
+  el.setAttribute('aria-label', i >= 0 ? `Place ${i + 1} of ${list.length}. Swipe to change.` : `${list.length} saved places. Swipe to change.`);
+}
+
+function renderStatus() {
+  const el = $('#status');
+  const m = state.model;
+  let html = '';
+  if (state.offline && m) html = `<div class="status">Offline · showing forecast from ${timeAgo(m.fetchedAt)}</div>`;
+  else if (state.loading && m) html = '<div class="status is-quiet">Updating…</div>';
+  el.innerHTML = html;
+}
+
+function welcomeHtml() {
+  return `<div class="welcome">
+    <div class="welcome-icon">${weatherIcon('partly', true, 72)}</div>
+    <h1>Weather</h1>
+    <p>Forecasts from the National Weather Service and Open-Meteo.</p>
+    <button class="btn" id="welcome-locate" type="button">${ICON.locate} Use my location</button>
+    <button class="btn btn-secondary" id="welcome-search" type="button">${ICON.search} Search for a place</button>
+    <p class="welcome-error" id="welcome-error" hidden></p>
+  </div>`;
+}
+
+async function startWithLocation() {
+  const btn = document.getElementById('welcome-locate');
+  btn.disabled = true;
+  btn.lastChild.textContent = ' Finding your location…';
+  try {
+    const place = await places.locate();
+    select({ type: 'current', place });
+  } catch (e) {
+    btn.disabled = false;
+    btn.lastChild.textContent = ' Use my location';
+    const err = document.getElementById('welcome-error');
+    err.hidden = false;
+    err.textContent = e.code === 'denied'
+      ? 'Location access is off. Turn it on in Settings → Privacy & Security → Location Services → Safari Websites, or search for a place instead.'
+      : `${e.message || 'Couldn’t find your location.'} You can search for a place instead.`;
+  }
+}
+
+// ---- Alerts ----
+function severityClass(sev) {
+  return { Extreme: 'critical', Severe: 'critical', Moderate: 'serious', Minor: 'warning' }[sev] || 'warning';
+}
+function alertsHtml(m) {
+  if (!m.alerts?.length) return '';
+  return m.alerts.map((a, i) => `
+    <button class="alert alert-${severityClass(a.severity)}" type="button" data-alert="${i}">
+      <span class="alert-icon">${ICON.warning}</span>
+      <span class="alert-text"><strong>${escapeHtml(a.event)}</strong>
+        <span>${a.ends ? `Until ${escapeHtml(fmtWeekday(a.ends, m.timezone))} ${escapeHtml(fmtTime(a.ends, m.timezone))} · ` : ''}${escapeHtml(a.severity)} · Tap for details</span></span>
+    </button>`).join('');
+}
+function openAlert(a, m) {
+  const dlg = $('#alert-dialog');
+  dlg.querySelector('.dlg-body').innerHTML = `
+    <h2>${escapeHtml(a.event)}</h2>
+    <p class="dlg-meta">${escapeHtml(a.severity)} · ${escapeHtml(a.sender)}${a.ends ? ` · until ${escapeHtml(fmtWeekday(a.ends, m.timezone))} ${escapeHtml(fmtTime(a.ends, m.timezone))}` : ''}</p>
+    <p class="dlg-headline">${escapeHtml(a.headline)}</p>
+    <div class="dlg-text">${escapeHtml(a.description)}</div>
+    ${a.instruction ? `<h3>What to do</h3><div class="dlg-text">${escapeHtml(a.instruction)}</div>` : ''}`;
+  dlg.showModal();
+}
+
+// ---- Current conditions ----
+function nowHtml(m) {
+  const c = m.current;
+  const today = m.daily[m.todayIdx];
+  const u = state.units;
+  const trendIcon = c.pressureTrend ? { rising: ICON.arrowUp, falling: ICON.arrowDown, steady: ICON.arrowFlat }[c.pressureTrend.dir] : '';
+  const trendText = c.pressureTrend ? { rising: 'Rising', falling: 'Falling', steady: 'Steady' }[c.pressureTrend.dir] : '';
+  const aq = m.aq ? aqiCategory(m.aq.usAqi) : null;
+  const source = c.source === 'NWS'
+    ? `Observed at ${escapeHtml(c.station)} · ${timeAgo(c.time)} · NWS`
+    : 'Model estimate · Open-Meteo';
+  return `
+    <div class="now-top">
+      <div class="now-temp">${fmtTemp(c.tempC, u)}</div>
+      <div class="now-icon">${weatherIcon(c.kind, c.isDay, 76, c.text)}</div>
+    </div>
+    <div class="now-text">${escapeHtml(c.text)}</div>
+    <div class="now-sub">Feels like ${fmtTemp(c.feelsC, u)} · H ${fmtTemp(today?.high, u)} · L ${fmtTemp(today?.low, u)}</div>
+    <div class="now-source">${source}</div>
+    <div class="tiles">
+      <div class="tile"><span class="tile-label">Wind</span><span class="tile-value">${unitSplit(fmtWind(c.windKmh, u))} ${compass(c.windDir)}</span><span class="tile-sub">Gusts ${fmtWind(c.gustKmh, u)}</span></div>
+      <div class="tile"><span class="tile-label">Humidity</span><span class="tile-value">${c.humidity != null ? Math.round(c.humidity) + '%' : '–'}</span></div>
+      <div class="tile"><span class="tile-label">Pressure</span><span class="tile-value">${unitSplit(fmtPressure(c.pressure, u))}</span><span class="tile-sub trend">${trendIcon} ${trendText}</span></div>
+      <div class="tile"><span class="tile-label">Air quality</span>${aq
+        ? `<span class="tile-value">${Math.round(m.aq.usAqi)}</span><span class="tile-sub"><span class="status-dot status-${aq.status}" aria-hidden="true"></span>${aq.label}</span>`
+        : '<span class="tile-value">–</span>'}</div>
+      <div class="tile"><span class="tile-label">UV index</span><span class="tile-value">${today?.uv != null ? Math.round(today.uv) : '–'}</span><span class="tile-sub">${uvCategory(today?.uv)}</span></div>
+      <div class="tile"><span class="tile-label">Sun</span><span class="tile-value tile-small">↑ ${today ? fmtTime(today.sunrise, m.timezone) : '–'}</span><span class="tile-value tile-small">↓ ${today ? fmtTime(today.sunset, m.timezone) : '–'}</span></div>
+    </div>
+    <div class="now-place">${fmtCoords(m.place.lat, m.place.lon)}${m.elevation != null ? ` · ${fmtElevation(m.elevation, u)}` : ''}</div>`;
+}
+
+/** "29.88 inHg" → value with a smaller unit, so tiles fit on narrow phones. */
+function unitSplit(str) {
+  const m = /^(\S+) (.+)$/.exec(str);
+  return m ? `${m[1]} <span class="tile-unit">${escapeHtml(m[2])}</span>` : escapeHtml(str);
+}
+
+// ---- Hourly ----
+function hourlyHtml(m) {
+  const H = m.hourly;
+  const start = nowIndex(H);
+  const out = [];
+  for (let i = start; i < Math.min(H.time.length, start + 48); i++) {
+    const pop = H.pop[i];
+    out.push(`<div class="hour">
+      <span class="hour-time">${i === start ? 'Now' : fmtHour(H.time[i], m.timezone)}</span>
+      ${weatherIcon(codeKind(H.code[i]), !!H.isDay[i], 30, codeText(H.code[i]))}
+      <span class="hour-temp">${fmtTemp(H.temp[i], state.units)}</span>
+      <span class="hour-pop">${pop >= 20 ? `${pop}%` : '&nbsp;'}</span>
+    </div>`);
+  }
+  return out.join('');
+}
+
+// ---- Daily ----
+function dailyHtml(m) {
+  const days = m.daily.slice(m.todayIdx, m.todayIdx + 7);
+  const lo = Math.min(...days.map((d) => d.low));
+  const hi = Math.max(...days.map((d) => d.high));
+  const span = hi - lo || 1;
+  const u = state.units;
+  return days.map((d, k) => {
+    const left = ((d.low - lo) / span) * 100;
+    const width = Math.max(4, ((d.high - d.low) / span) * 100);
+    const c1 = tempColorForUnits(convTemp(d.low, u), u);
+    const c2 = tempColorForUnits(convTemp(d.high, u), u);
+    const name = k === 0 ? 'Today' : fmtWeekday(d.date + 12 * 3600e3, m.timezone);
+    const details = d.nws?.length
+      ? d.nws.map((p) => `<p><strong>${escapeHtml(p.name)}:</strong> ${escapeHtml(p.detailedForecast)}</p>`).join('') + '<p class="src">National Weather Service</p>'
+      : `<p>${escapeHtml(codeText(d.code))}. High ${fmtTemp(d.high, u)}, low ${fmtTemp(d.low, u)}.
+          ${d.pop != null ? `Chance of precipitation ${d.pop}%.` : ''} ${d.precipSum > 0 ? `Total ${fmtPrecip(d.precipSum, u)}.` : ''}
+          ${d.uv != null ? `UV index ${Math.round(d.uv)}.` : ''}</p><p class="src">Open-Meteo</p>`;
+    return `<li class="day">
+      <button class="day-row" type="button" aria-expanded="false" aria-controls="day-${k}">
+        <span class="day-name">${name}</span>
+        <span class="day-icon">${weatherIcon(codeKind(d.code), true, 28, codeText(d.code))}</span>
+        <span class="day-pop">${d.pop >= 20 ? `${d.pop}%` : ''}</span>
+        <span class="day-lo">${fmtTemp(d.low, u)}</span>
+        <span class="day-bar" aria-hidden="true"><span style="left:${left.toFixed(1)}%;width:${width.toFixed(1)}%;background:linear-gradient(90deg,${c1},${c2})"></span></span>
+        <span class="day-hi">${fmtTemp(d.high, u)}</span>
+      </button>
+      <div class="day-details" id="day-${k}" hidden>${details}</div>
+    </li>`;
+  }).join('');
+}
+
+function footerHtml(m) {
+  let note = '';
+  if (m.nwsStatus === 'unavailable') note = '<p class="foot-note">NWS unavailable right now — showing Open-Meteo data only.</p>';
+  else if (m.nwsStatus === 'partial') note = '<p class="foot-note">Some NWS data didn’t load — gaps filled from Open-Meteo.</p>';
+  return `${note}
+    <p>Updated ${timeAgo(m.fetchedAt)} · ${escapeHtml(fmtWeekday(m.fetchedAt, m.timezone))} ${escapeHtml(fmtTime(m.fetchedAt, m.timezone))}</p>
+    <p>Weather data by <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo.com</a> (CC BY 4.0)${m.nwsStatus !== 'n/a' ? ' and the <a href="https://www.weather.gov/" target="_blank" rel="noopener">National Weather Service</a>' : ''}.</p>`;
+}
+
+function bindContent(main) {
+  main.querySelectorAll('[data-alert]').forEach((b) => b.addEventListener('click', () => openAlert(state.model.alerts[Number(b.dataset.alert)], state.model)));
+  main.querySelectorAll('.day-row').forEach((b) => b.addEventListener('click', () => {
+    const open = b.getAttribute('aria-expanded') === 'true';
+    b.setAttribute('aria-expanded', String(!open));
+    document.getElementById(b.getAttribute('aria-controls')).hidden = open;
+  }));
+}
+
+// ---------------- Header controls ----------------
+
+$('#loc-btn').addEventListener('click', () => sheet.open());
+$('#fav-btn').addEventListener('click', () => {
+  const sel = state.selection;
+  if (!sel || sel.type === 'current') return;
+  if (places.isFavorite(sel.place)) places.removeFavorite(sel.place); else places.addFavorite(sel.place);
+  renderHeader();
+  renderPager();
+});
+$('#units-btn').addEventListener('click', () => {
+  state.units = state.units === 'us' ? 'metric' : 'us';
+  places.setUnits(state.units);
+  render();
+});
+$('#alert-dialog').addEventListener('click', (e) => {
+  if (e.target.matches('#alert-dialog, .dlg-close')) $('#alert-dialog').close();
+});
+
+// ---------------- Gestures: swipe between places, pull to refresh ----------------
+
+let touch = null;
+document.addEventListener('touchstart', (e) => {
+  if (document.body.classList.contains('sheet-open') || e.touches.length !== 1) { touch = null; return; }
+  const t = e.touches[0];
+  touch = {
+    x: t.clientX, y: t.clientY, dx: 0, dy: 0,
+    inHScroll: !!e.target.closest('.hscroll'),
+    atTop: window.scrollY <= 0,
+  };
+}, { passive: true });
+document.addEventListener('touchmove', (e) => {
+  if (!touch) return;
+  const t = e.touches[0];
+  touch.dx = t.clientX - touch.x;
+  touch.dy = t.clientY - touch.y;
+  if (touch.atTop && touch.dy > 0 && Math.abs(touch.dy) > Math.abs(touch.dx) && state.selection) {
+    const pull = Math.min(90, touch.dy * 0.5);
+    $('#ptr').style.transform = `translateY(${pull}px)`;
+    $('#ptr').classList.toggle('is-ready', pull >= 45);
+    $('#ptr').style.opacity = String(Math.min(1, pull / 45));
+  }
+}, { passive: true });
+document.addEventListener('touchend', () => {
+  if (!touch) return;
+  const { dx, dy, inHScroll, atTop } = touch;
+  touch = null;
+  const ptr = $('#ptr');
+  const ready = ptr.classList.contains('is-ready');
+  ptr.style.transform = '';
+  ptr.style.opacity = '';
+  ptr.classList.remove('is-ready');
+  if (atTop && ready) { refresh(); return; }
+  if (!inHScroll && Math.abs(dx) > 70 && Math.abs(dx) > Math.abs(dy) * 2) swipe(dx < 0 ? 1 : -1);
+});
+
+function swipe(dir) {
+  const list = pagerList();
+  if (list.length < 2) return;
+  let i = pagerIndex(list);
+  i = i < 0 ? (dir > 0 ? 0 : list.length - 1) : (i + dir + list.length) % list.length;
+  const main = $('#content');
+  main.classList.remove('slide-left', 'slide-right');
+  void main.offsetWidth;
+  main.classList.add(dir > 0 ? 'slide-left' : 'slide-right');
+  select(list[i]);
+  if (list[i].type === 'current') refreshCurrentLocation();
+}
+
+function refresh() {
+  if (!state.selection) return;
+  if (state.selection.type === 'current') refreshCurrentLocation();
+  else load();
+}
+
+// Keyboard: left/right arrows switch places when not inside a scroller.
+document.addEventListener('keydown', (e) => {
+  if (e.target.closest('input, .hscroll, dialog') || document.body.classList.contains('sheet-open')) return;
+  if (e.key === 'ArrowRight') swipe(1);
+  if (e.key === 'ArrowLeft') swipe(-1);
+});
+
+// ---------------- Lifecycle ----------------
+
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible' && state.model && Date.now() - state.model.fetchedAt > STALE_MS) refresh();
+});
+window.addEventListener('online', () => { if (state.offline) refresh(); });
+
+let resizeTimer;
+let lastWidth = window.innerWidth;
+window.addEventListener('resize', () => {
+  clearTimeout(resizeTimer);
+  resizeTimer = setTimeout(() => {
+    if (window.innerWidth !== lastWidth) { lastWidth = window.innerWidth; drawGraph(); }
+  }, 150);
+});
+
+// Keep "updated X ago" fresh
+setInterval(() => { if (state.model && !document.hidden) renderStatus(); }, 60000);
+
+function start() {
+  const last = places.getLast();
+  if (last?.type === 'place' && last.place) {
+    select({ type: 'place', place: last.place });
+  } else if (last?.type === 'current') {
+    const saved = places.getSavedCurrentPlace();
+    if (saved) {
+      select({ type: 'current', place: saved }, { refresh: false });
+      refreshCurrentLocation();
+    } else {
+      render();
+    }
+  } else {
+    render();
+  }
+}
+start();
+
+if ('serviceWorker' in navigator && location.protocol !== 'file:') {
+  navigator.serviceWorker.register('./sw.js').catch(() => {});
+}
+
+// For tests and debugging
+window.__wx = { state, select, refresh };

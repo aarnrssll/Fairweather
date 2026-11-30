@@ -1,0 +1,112 @@
+{
+    "@context": [
+        "https://geojson.org/geojson-ld/geojson-context.jsonld",
+        {
+            "@version": "1.1",
+            "wx": "https://api.weather.gov/ontology#",
+            "s": "https://schema.org/",
+            "geo": "http://www.opengis.net/ont/geosparql#",
+            "unit": "http://codes.wmo.int/common/unit/",
+            "@vocab": "https://api.weather.gov/ontology#",
+            "geometry": {
+                "@id": "s:GeoCoordinates",
+                "@type": "geo:wktLiteral"
+            },
+            "city": "s:addressLocality",
+            "state": "s:addressRegion",
+            "distance": {
+                "@id": "s:Distance",
+                "@type": "s:QuantitativeValue"
+            },
+            "bearing": {
+                "@type": "s:QuantitativeValue"
+            },
+            "value": {
+                "@id": "s:value"
+            },
+            "unitCode": {
+                "@id": "s:unitCode",
+                "@type": "@id"
+            },
+            "forecastOffice": {
+                "@type": "@id"
+            },
+            "forecastGridData": {
+                "@type": "@id"
+            },
+            "publicZone": {
+                "@type": "@id"
+            },
+            "county": {
+                "@type": "@id"
+            }
+        }
+    ],
+    "id": "https://api.weather.gov/points/39.7061,-105.6975",
+    "type": "Feature",
+    "geometry": {
+        "type": "Point",
+        "coordinates": [
+            -105.6975,
+            39.7061
+        ]
+    },
+    "properties": {
+        "@id": "https://api.weather.gov/points/39.7061,-105.6975",
+        "@type": "wx:Point",
+        "cwa": "BOU",
+        "type": "land",
+        "forecastOffice": "https://api.weather.gov/offices/BOU",
+        "gridId": "BOU",
+        "gridX": 38,
+        "gridY": 62,
+        "forecast": "https://api.weather.gov/gridpoints/BOU/38,62/forecast",
+        "forecastHourly": "https://api.weather.gov/gridpoints/BOU/38,62/forecast/hourly",
+        "forecastGridData": "https://api.weather.gov/gridpoints/BOU/38,62",
+        "observationStations": "https://api.weather.gov/gridpoints/BOU/38,62/stations",
+        "relativeLocation": {
+            "type": "Feature",
+            "geometry": {
+                "type": "Point",
+                "coordinates": [
+                    -105.6944881,
+                    39.7178864
+                ]
+            },
+            "properties": {
+                "city": "Georgetown",
+                "state": "CO",
+                "distance": {
+                    "unitCode": "wmoUnit:m",
+                    "value": 0
+                },
+                "bearing": {
+                    "unitCode": "wmoUnit:degree_(angle)",
+                    "value": 0
+                }
+            }
+        },
+        "forecastZone": "https://api.weather.gov/zones/forecast/COZ036",
+        "county": "https://api.weather.gov/zones/county/COC019",
+        "fireWeatherZone": "https://api.weather.gov/zones/fire/COZ216",
+        "timeZone": "America/Denver",
+        "radarStation": "KFTG",
+        "astronomicalData": {
+            "sunrise": "2026-11-29T07:02:48-07:00",
+            "sunset": "2026-11-29T16:39:33-07:00",
+            "transit": "2026-11-29T11:51:11-07:00",
+            "civilTwilightBegin": "2026-11-29T06:33:10-07:00",
+            "civilTwilightEnd": "2026-11-29T17:09:11-07:00",
+            "nauticalTwilightBegin": "2026-11-29T05:59:49-07:00",
+            "nauticalTwilightEnd": "2026-11-29T17:42:32-07:00",
+            "astronomicalTwilightBegin": "2026-11-29T05:27:23-07:00",
+            "astronomicalTwilightEnd": "2026-11-29T18:14:58-07:00"
+        },
+        "nwr": {
+            "transmitter": "KEC76",
+            "sameCode": "008019",
+            "areaBroadcast": "https://api.weather.gov/radio/KEC76/broadcast",
+            "pointBroadcast": "https://api.weather.gov/points/39.7061,-105.6975/radio"
+        }
+    }
+}
