@@ -307,10 +307,10 @@ async function main() {
 
       // ---- Settings: main-screen sections ----
       const sectionOrder = () => page.$$eval('#content [data-section]', (els) => els.map((e) => e.dataset.section).join(','));
-      check((await sectionOrder()) === 'radar,graph,daily', 'default section order: radar, graph, 7-day');
-      await page.click('#sections-list [data-id="daily"][data-move="-1"]');
-      await page.click('#sections-list [data-id="daily"][data-move="-1"]');
-      check((await sectionOrder()) === 'daily,radar,graph', `sections can be reordered (${await sectionOrder()})`);
+      check((await sectionOrder()) === 'daily,graph,radar', 'default section order: 7-day, graph, radar');
+      await page.click('#sections-list [data-id="radar"][data-move="-1"]');
+      await page.click('#sections-list [data-id="radar"][data-move="-1"]');
+      check((await sectionOrder()) === 'radar,daily,graph', `sections can be reordered (${await sectionOrder()})`);
       await page.click('#sections-list label:has(input[data-id="radar"])');
       check((await sectionOrder()) === 'daily,graph' && await page.locator('.radar').count() === 0, 'a section can be hidden (radar removed)');
       // ---- Settings: condition tiles ----
@@ -396,7 +396,7 @@ async function main() {
         'settings are remembered after reopening the app');
       await page.click('#settings-btn');
       await page.click('#settings-reset');
-      check((await sectionOrder()) === 'radar,graph,daily' && (await tileOrder()) === 'wind,humidity,pressure,aqi,uv,sun'
+      check((await sectionOrder()) === 'daily,graph,radar' && (await tileOrder()) === 'wind,humidity,pressure,aqi,uv,sun'
         && (await graphTitles()) === 'Temperature,Precip,Wind,Pressure' && (await graphInfo()).hours === 168, 'Reset restores the default layout');
       check(await page.locator('.radar').count() === 1, 'radar comes back when shown again');
       await page.click('[data-preset="us"]');
