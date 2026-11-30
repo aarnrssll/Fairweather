@@ -90,6 +90,9 @@ export function setLast(sel) {
   write(K.last, sel.type === 'current' ? { type: 'current' } : { type: 'place', place: pickPlace(sel.place) });
 }
 
+export function getTheme() { const t = read('wx.theme', 'auto'); return typeof t === 'string' ? t : 'auto'; }
+export function setTheme(t) { write('wx.theme', t); }
+
 export function getUnits() { return normalizeUnits(read(K.units, null)); }
 export function setUnits(u) { write(K.units, normalizeUnits(u)); }
 

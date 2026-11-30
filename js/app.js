@@ -6,6 +6,7 @@ import { renderMeteogram, tempColorForUnits } from './meteogram.js';
 import { mountRadar, destroyRadar } from './radar.js';
 import { createSettingsSheet } from './settings-sheet.js';
 import { BUILD } from './version.js';
+import { THEMES } from './themes.js';
 import { createLocationsSheet } from './locations-sheet.js';
 import { weatherIcon, ICON } from './icons.js';
 import {
@@ -38,7 +39,21 @@ const sheet = createLocationsSheet({
   getSelection: () => state.selection,
 });
 
+// ---- Color theme ----
+const themeMetas = [...document.querySelectorAll('meta[name="theme-color"]')].map((m) => [m, m.content]);
+function applyTheme(id) {
+  const theme = THEMES.find((t) => t.id === id) || THEMES[0];
+  if (theme.id === 'auto') delete document.documentElement.dataset.theme;
+  else document.documentElement.dataset.theme = theme.id;
+  // Status bar color: the theme's page color, or the original light/dark pair for Automatic.
+  for (const [m, original] of themeMetas) m.content = theme.id === 'auto' ? original : theme.page;
+  window.dispatchEvent(new Event('themechange'));
+}
+applyTheme(places.getTheme());
+
 const settings = createSettingsSheet({
+  getTheme: () => places.getTheme(),
+  setTheme: (id) => { places.setTheme(id); applyTheme(id); },
   getUnits: () => state.units,
   setUnits: (u) => { places.setUnits(u); state.units = places.getUnits(); render(); },
   getLayout: () => places.getLayout(),

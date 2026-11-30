@@ -4,11 +4,12 @@
 import { UNIT_OPTIONS, UNIT_PRESETS, escapeHtml } from './format.js';
 import { SECTIONS, TILES, GRAPHS, GRAPH_DAYS, GRAPH_EXTRAS, defaultLayout } from './places.js';
 import { ICON } from './icons.js';
+import { THEMES } from './themes.js';
 
 const UNIT_ROWS = [['temp', 'Temperature'], ['wind', 'Wind'], ['precip', 'Precipitation'], ['pressure', 'Pressure']];
 const sameUnits = (a, b) => Object.keys(UNIT_OPTIONS).every((k) => a[k] === b[k]);
 
-export function createSettingsSheet({ getUnits, setUnits, getLayout, setLayout, getAbout }) {
+export function createSettingsSheet({ getTheme, setTheme, getUnits, setUnits, getLayout, setLayout, getAbout }) {
   const sheet = document.getElementById('settings');
   const unitsList = sheet.querySelector('#units-list');
   const sectionsList = sheet.querySelector('#sections-list');
@@ -19,6 +20,7 @@ export function createSettingsSheet({ getUnits, setUnits, getLayout, setLayout, 
   const LISTS = { sections: [sectionsList, SECTIONS], tiles: [tilesList, TILES], graphs: [graphsList, GRAPHS] };
   const presets = sheet.querySelectorAll('[data-preset]');
   const aboutList = sheet.querySelector('#about');
+  const themeGrid = sheet.querySelector('#theme-grid');
   let opener = null;
 
   function open() {
@@ -40,6 +42,7 @@ export function createSettingsSheet({ getUnits, setUnits, getLayout, setLayout, 
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !sheet.hidden) close(); });
 
   function render() {
+    renderThemes();
     renderUnits();
     for (const [kind, [el, known]] of Object.entries(LISTS)) renderOrder(el, kind, known);
     renderDays();
@@ -72,6 +75,30 @@ export function createSettingsSheet({ getUnits, setUnits, getLayout, setLayout, 
         </ul>
       </li>`;
   }
+
+  // ---- Appearance ----
+  function renderThemes() {
+    const current = getTheme();
+    themeGrid.innerHTML = THEMES.map((t) => {
+      const on = t.id === current;
+      // Automatic shows half light, half dark.
+      const bg = t.id === 'auto' ? `linear-gradient(135deg, ${t.page} 50%, ${t.pageDark} 50%)` : t.page;
+      const card = t.id === 'auto' ? `linear-gradient(135deg, ${t.surface} 50%, ${t.surfaceDark} 50%)` : t.surface;
+      return `<button type="button" class="theme-opt${on ? ' is-on' : ''}" role="radio" aria-checked="${on}" data-theme-id="${t.id}">
+        <span class="theme-swatch" style="background:${bg}" aria-hidden="true">
+          <span class="theme-card" style="background:${card}"><span class="theme-dot" style="background:${t.accent}"></span></span>
+        </span>
+        <span class="theme-name">${escapeHtml(t.name)}</span>
+      </button>`;
+    }).join('');
+  }
+  themeGrid.addEventListener('click', (e) => {
+    const b = e.target.closest('[data-theme-id]');
+    if (!b) return;
+    setTheme(b.dataset.themeId);
+    renderThemes();
+    themeGrid.querySelector('.is-on')?.focus();
+  });
 
   // ---- Units ----
   function renderUnits() {

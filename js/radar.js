@@ -106,10 +106,12 @@ function createRadar(el, place, tz, id) {
     className: 'radar-base',
     attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
   }).addTo(map);
+  // Dark when the app's colors are dark: a dark theme, or "Automatic" with the phone in dark mode.
   const dark = window.matchMedia?.('(prefers-color-scheme: dark)');
-  const onScheme = () => root.classList.toggle('is-dark', !!dark?.matches);
+  const onScheme = () => root.classList.toggle('is-dark', getComputedStyle(document.documentElement).colorScheme.includes('dark'));
   onScheme();
   dark?.addEventListener?.('change', onScheme);
+  window.addEventListener('themechange', onScheme);
 
   L.circleMarker([place.lat, place.lon], {
     radius: 6, color: '#ffffff', weight: 2, fillColor: '#1b64be', fillOpacity: 1, pane: 'labels', interactive: false,
@@ -218,6 +220,7 @@ function createRadar(el, place, tz, id) {
       document.removeEventListener('visibilitychange', onVisibility);
       document.removeEventListener('keydown', onKey);
       dark?.removeEventListener?.('change', onScheme);
+      window.removeEventListener('themechange', onScheme);
       document.body.classList.remove('radar-full');
       map.remove();
       root.remove();

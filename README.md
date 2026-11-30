@@ -22,6 +22,8 @@ last forecast it loaded.
 - **Locations:** use your current location, search by city, "City, State" or ZIP code, and save
   **favorites**. Swipe left or right to move between them. Favorites are stored on the phone.
 - **Settings** (gear button):
+  - Appearance: Automatic (follows the phone's light/dark setting) or one of six color themes: Ocean,
+    Forest and Sunset (light), Midnight, Graphite and Dusk (dark).
   - Units for each measurement: temperature (°F/°C), wind (mph, km/h, m/s, knots), precipitation (in/mm)
     and pressure (inHg/hPa), with quick **US** and **Metric** presets.
   - Main screen: show, hide and reorder the Radar, Forecast graph and 7-day forecast sections.

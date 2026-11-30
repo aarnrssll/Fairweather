@@ -14,6 +14,10 @@
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" href="icons/icon-192.png" type="image/png">
   <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+  <script>
+    // Apply the saved color theme before anything draws, so there's no flash of the default colors.
+    try { var t = JSON.parse(localStorage.getItem('wx.theme')); if (t && t !== 'auto') document.documentElement.dataset.theme = t; } catch (e) {}
+  </script>
   <link rel="stylesheet" href="vendor/leaflet/leaflet.css">
   <link rel="stylesheet" href="styles.css">
 </head>
@@ -74,6 +78,9 @@
         <h2 id="settings-title">Settings</h2>
         <button id="settings-done" class="text-btn" type="button">Done</button>
       </div>
+
+      <div class="list-head"><h3>Appearance</h3></div>
+      <div id="theme-grid" class="theme-grid" role="radiogroup" aria-label="Color theme"></div>
 
       <div class="list-head">
         <h3>Units</h3>
