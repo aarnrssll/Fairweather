@@ -5,7 +5,8 @@
 
 import { createRequire } from 'node:module';
 import { spawn } from 'node:child_process';
-import { readFileSync, mkdirSync } from 'node:fs';
+import { readFileSync, mkdirSync, mkdtempSync, cpSync, writeFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 
@@ -443,6 +444,56 @@ async function main() {
       const real = errors.filter((e) => !/Failed to load resource|ERR_INTERNET_DISCONNECTED/.test(e));
       check(real.length === 0, `no page errors${real.length ? `: ${real.join(' | ')}` : ''}`);
       await context.close();
+    }
+
+    // 6b. Updates: a new deploy reaches an installed app without reinstalling.
+    // Builds a site folder the way the deploy workflow does, serves it, then "deploys" a new version.
+    console.log('App updates');
+    {
+      const site = mkdtempSync(path.join(tmpdir(), 'wx-site-'));
+      const deploy = (build) => {
+        for (const f of ['index.html', 'styles.css', 'manifest.webmanifest', 'sw.js', 'js', 'icons', 'vendor']) {
+          cpSync(path.join(ROOT, f), path.join(site, f), { recursive: true });
+        }
+        for (const f of ['sw.js', 'js/version.js']) {
+          const fp = path.join(site, f);
+          writeFileSync(fp, readFileSync(fp, 'utf8').replaceAll('__BUILD__', build));
+        }
+      };
+      deploy('aaa111');
+      const PORT2 = PORT + 3;
+      const server2 = spawn('python3', ['-m', 'http.server', String(PORT2), '--bind', '127.0.0.1'], { cwd: site, stdio: 'ignore' });
+      await new Promise((r) => setTimeout(r, 700));
+      const BASE2 = `http://localhost:${PORT2}/`;
+      try {
+        const { page, errors, context } = await newPage(browser, { seed: { 'wx.last': { type: 'place', place: GEORGETOWN } }, sw: true });
+        await page.goto(BASE2);
+        await loaded(page);
+        await page.evaluate(() => navigator.serviceWorker.ready);
+        await page.reload();
+        await loaded(page);
+        check((await text(page, '.foot')).includes('App version aaa111'), 'footer shows the app version');
+        // Deploy a new version, then bring the app back to the foreground.
+        deploy('bbb222');
+        const reloaded = page.waitForEvent('load', { timeout: 15000 }).then(() => true, () => false);
+        await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+        check(await reloaded, 'app reloads itself when a new version is installed');
+        await loaded(page);
+        check((await text(page, '.foot')).includes('App version bbb222'), `the new version is running (${await text(page, '.foot-version')})`);
+        const cacheNames = await page.evaluate(() => caches.keys());
+        check(cacheNames.length === 1 && cacheNames[0] === 'wx-bbb222', `old saved app files are cleared (${cacheNames.join(', ')})`);
+        // Offline after the update: the new version opens from the saved copy
+        await context.setOffline(true);
+        await page.reload();
+        await loaded(page);
+        check((await text(page, '.foot')).includes('App version bbb222'), 'offline, the updated version opens from the saved copy');
+        const real = errors.filter((e) => !/Failed to load resource|ERR_INTERNET_DISCONNECTED/.test(e));
+        check(real.length === 0, `no page errors${real.length ? `: ${real.join(' | ')}` : ''}`);
+        await context.close();
+      } finally {
+        server2.kill();
+        rmSync(site, { recursive: true, force: true });
+      }
     }
 
     // 7. Dark mode screenshot + manifest/icons

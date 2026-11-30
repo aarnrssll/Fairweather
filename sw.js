@@ -1,14 +1,20 @@
 // Service worker: keeps the app's own files on the phone so it opens offline.
-// Weather data is cached by the app itself (localStorage), so other sites pass straight through.
-// Bump VERSION when releasing changes; the new files then replace the old on the next launch.
+// Weather data is saved by the app itself (localStorage), so other sites pass straight through.
+//
+// Updates: app files are loaded from the network whenever there's a connection ("network first"),
+// so a reload always gets the latest version; the saved copy is used only offline or when the
+// network is very slow. The deploy workflow replaces __BUILD__ with the commit id, so every deploy
+// changes this file, the phone installs the new worker, and the page reloads itself (see app.js).
 
-const VERSION = 'wx-v3';
+const VERSION = 'wx-__BUILD__';
+const NETWORK_TIMEOUT_MS = 5000;
 const SHELL = [
   './',
   './index.html',
   './styles.css',
   './manifest.webmanifest',
   './js/app.js',
+  './js/version.js',
   './js/format.js',
   './js/icons.js',
   './js/places.js',
@@ -25,7 +31,12 @@ const SHELL = [
 ];
 
 self.addEventListener('install', (event) => {
-  event.waitUntil(caches.open(VERSION).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()));
+  // cache: 'reload' skips the browser's HTTP cache, so a new version never saves old copies.
+  event.waitUntil(
+    caches.open(VERSION)
+      .then((c) => c.addAll(SHELL.map((url) => new Request(url, { cache: 'reload' }))))
+      .then(() => self.skipWaiting()),
+  );
 });
 
 self.addEventListener('activate', (event) => {
@@ -36,7 +47,6 @@ self.addEventListener('activate', (event) => {
   );
 });
 
-// Same-origin files: answer from the cache right away, refresh the cache in the background.
 self.addEventListener('fetch', (event) => {
   const req = event.request;
   if (req.method !== 'GET') return;
@@ -46,18 +56,24 @@ self.addEventListener('fetch', (event) => {
   event.respondWith((async () => {
     const cache = await caches.open(VERSION);
     const key = req.mode === 'navigate' ? './index.html' : req;
-    const cached = await cache.match(key, { ignoreSearch: true });
-    const network = fetch(req)
-      .then((res) => {
-        if (res.ok) cache.put(key, res.clone());
-        return res;
-      })
-      .catch(() => null);
-    if (cached) {
-      event.waitUntil(network);
-      return cached;
+    // 'no-cache' revalidates with the server (a cheap "not modified" when nothing changed).
+    const netReq = req.mode === 'navigate'
+      ? new Request(req.url, { cache: 'no-cache', credentials: 'same-origin' })
+      : new Request(req, { cache: 'no-cache' });
+    const network = fetch(netReq).then((res) => {
+      if (res.ok) cache.put(key, res.clone());
+      return res;
+    });
+    try {
+      return await Promise.race([
+        network,
+        new Promise((_, reject) => setTimeout(() => reject(new Error('timeout')), NETWORK_TIMEOUT_MS)),
+      ]);
+    } catch {
+      const cached = await cache.match(key, { ignoreSearch: true });
+      if (cached) return cached;
+      try { return await network; } catch { /* offline and nothing saved */ }
+      return new Response('Offline', { status: 503, headers: { 'Content-Type': 'text/plain' } });
     }
-    const res = await network;
-    return res || new Response('Offline', { status: 503, headers: { 'Content-Type': 'text/plain' } });
   })());
 });

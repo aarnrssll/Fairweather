@@ -4,6 +4,7 @@ import * as places from './places.js';
 import { loadWeather, forNow } from './weather.js';
 import { renderMeteogram, tempColorForUnits } from './meteogram.js';
 import { mountRadar } from './radar.js';
+import { BUILD } from './version.js';
 import { createLocationsSheet } from './locations-sheet.js';
 import { weatherIcon, ICON } from './icons.js';
 import {
@@ -357,6 +358,7 @@ function footerHtml(m) {
   else if (m.nwsStatus === 'partial') note = '<p class="foot-note">Some NWS data didn’t load — gaps filled from Open-Meteo.</p>';
   return `${note}
     <p>Updated ${timeAgo(m.fetchedAt)} · ${escapeHtml(fmtWeekday(m.fetchedAt, m.timezone))} ${escapeHtml(fmtTime(m.fetchedAt, m.timezone))}</p>
+    <p class="foot-version">App version ${escapeHtml(BUILD)}</p>
     <p>Weather data by <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo.com</a> (CC BY 4.0)${m.nwsStatus !== 'n/a' ? ' and the <a href="https://www.weather.gov/" target="_blank" rel="noopener">National Weather Service</a>' : ''}.</p>`;
 }
 
@@ -489,7 +491,22 @@ function start() {
 start();
 
 if ('serviceWorker' in navigator && location.protocol !== 'file:') {
-  navigator.serviceWorker.register('./sw.js').catch(() => {});
+  // When a new version's service worker takes over, reload once so the new files are used.
+  // (Skipped on the very first install, when there's nothing old to replace.)
+  const hadController = !!navigator.serviceWorker.controller;
+  let reloading = false;
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (!hadController || reloading) return;
+    reloading = true;
+    location.reload();
+  });
+  navigator.serviceWorker.register('./sw.js').then((reg) => {
+    // Home Screen apps on iPhone often resume instead of relaunching, so check for a new
+    // version every time the app comes back to the foreground, and hourly while open.
+    const check = () => reg.update().catch(() => {});
+    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') check(); });
+    setInterval(check, 60 * 60 * 1000);
+  }).catch(() => {});
 }
 
 // For tests and debugging

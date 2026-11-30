@@ -49,8 +49,10 @@ The site deploys to GitHub Pages automatically on every push to `main` (`.github
 2. Repository **Settings → Pages → Build and deployment → Source: GitHub Actions**.
 3. Merge to `main` (or run the workflow from the Actions tab).
 
-When you change app files, bump `VERSION` in `sw.js` so phones pick up the new version. It arrives on the
-next launch after the update downloads.
+Updates reach phones on their own: the deploy stamps each build with its commit id (shown at the bottom of
+the app as "App version …"), the app checks for a new version whenever it's opened or brought back to the
+foreground, and reloads itself once the new version is installed. With a connection, the app always loads
+the latest files; the saved copy is only used offline.
 
 ## Development
 Plain HTML, CSS and JavaScript modules, with no build step and no dependencies.
