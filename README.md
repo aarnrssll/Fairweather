@@ -75,17 +75,29 @@ the latest files; the saved copy is only used offline.
 Plain HTML, CSS and JavaScript modules, with no build step and no dependencies.
 ```
 python3 -m http.server 8000       # then open http://localhost:8000
-node tests/smoke.mjs              # end-to-end test (needs Playwright + Chromium)
+npm test                          # end-to-end test (after: npm ci && npx playwright install chromium)
 tests/record-fixtures.sh          # re-record the API responses the test replays
 ```
+Tests run automatically on GitHub: on every push to a working branch (shown as a check on pull
+requests), and before each deploy of `main`, which is only published if they pass.
+
+**Changing saved settings:** if a change means settings already saved on phones need updating (for
+example a new tile or graph that saved layouts should get), raise `SETTINGS_VERSION` in
+`js/settings.js` and add an upgrade step to `MIGRATIONS`. New app scripts must be added to the list in
+`sw.js` (a test checks this).
+
 | File | What it does |
 |---|---|
-| `js/app.js` | App state, rendering, gestures (swipe, pull to refresh) |
+| `js/app.js` | App state, choosing a place, loading weather, drawing the main screen |
+| `js/sections/` | Main-screen sections: current conditions, 7-day forecast, alerts, footer |
+| `js/settings.js` | Units, appearance, layout, and the settings version with its upgrade steps |
+| `js/storage.js`, `js/cache.js` | Saving on the phone; saved forecasts for offline use |
+| `js/gestures.js`, `js/theme.js`, `js/updates.js` | Swipe/pull gestures; applying Light/Dark; app updates |
 | `js/meteogram.js` | The forecast graph (hand-drawn SVG) |
 | `js/weather.js` | Combines NWS and Open-Meteo into one model |
 | `js/sources/nws.js`, `js/sources/openmeteo.js` | API clients |
 | `js/radar.js` | Radar map (Leaflet + NOAA/RainViewer) |
-| `js/places.js`, `js/locations-sheet.js` | Current location, search, favorites |
+| `js/places.js`, `js/locations-sheet.js` | Favorites, current location, search |
 | `js/settings-sheet.js` | Settings: units, section and tile order/visibility |
 | `js/format.js`, `js/icons.js` | Units, formatting, weather icons |
 | `sw.js` | Service worker (offline app shell) |

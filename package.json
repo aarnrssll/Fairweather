@@ -1,0 +1,11 @@
+{
+  "name": "weather",
+  "private": true,
+  "description": "Weather web app for the iPhone Home Screen. No build step; this file only pins the test tools.",
+  "scripts": {
+    "test": "node tests/smoke.mjs"
+  },
+  "devDependencies": {
+    "playwright": "1.63.0"
+  }
+}

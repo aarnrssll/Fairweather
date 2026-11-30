@@ -2,7 +2,7 @@
 // main-screen sections and current-condition tiles. Changes apply immediately.
 
 import { UNIT_OPTIONS, UNIT_PRESETS, escapeHtml } from './format.js';
-import { SECTIONS, TILES, GRAPHS, GRAPH_DAYS, GRAPH_EXTRAS, defaultLayout } from './places.js';
+import { SECTIONS, TILES, GRAPHS, GRAPH_DAYS, GRAPH_EXTRAS, defaultLayout } from './settings.js';
 import { ICON } from './icons.js';
 import { THEMES } from './themes.js';
 

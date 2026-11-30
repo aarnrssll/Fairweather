@@ -1,0 +1,28 @@
+name: Tests
+
+# Runs the end-to-end test suite (tests/smoke.mjs) on every push to a working branch, so pull
+# requests show a pass/fail check. The deploy workflow also runs it before publishing main.
+on:
+  push:
+    branches-ignore: [main]
+  workflow_call:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+      - name: Install test tools
+        run: npm ci --no-audit --no-fund
+      - name: Install the test browser
+        run: npx playwright install --with-deps chromium
+      - name: Run the tests
+        run: npm test
