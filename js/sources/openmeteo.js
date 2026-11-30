@@ -7,7 +7,7 @@ const AIR = 'https://air-quality-api.open-meteo.com/v1/air-quality';
 const GEO = 'https://geocoding-api.open-meteo.com/v1/search';
 
 export const HOURLY_VARS = [
-  'temperature_2m', 'precipitation', 'rain', 'showers', 'snowfall', 'precipitation_probability',
+  'temperature_2m', 'apparent_temperature', 'relative_humidity_2m', 'precipitation', 'rain', 'showers', 'snowfall', 'precipitation_probability',
   'cloud_cover_low', 'cloud_cover_mid', 'cloud_cover_high',
   'wind_speed_10m', 'wind_gusts_10m', 'wind_direction_10m', 'pressure_msl', 'weather_code', 'is_day',
 ];

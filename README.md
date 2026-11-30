@@ -21,6 +21,10 @@ last forecast it loaded.
 - **Locations:** use your current location, search by city, "City, State" or ZIP code, and save
   **favorites**. Swipe left or right to move between them. Favorites are stored on the phone.
 - US (°F, mph, in, inHg) or metric (°C, km/h, mm, hPa) units: tap the °F/°C button.
+- **Works with no connection:** every forecast is saved on the phone, and your current location and
+  favorites are saved in the background (refreshed when over 30 minutes old). With no connection the app
+  shows the saved weather with a "No connection · showing weather saved X ago" note. If the saved reading
+  is old, current conditions switch to the saved forecast for the current hour. The radar needs a connection.
 
 ## Data sources (all free, no API keys)
 | Source | Used for |

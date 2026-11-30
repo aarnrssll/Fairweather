@@ -1,7 +1,7 @@
 // App shell: picks a place, loads weather, renders every section, handles gestures.
 
 import * as places from './places.js';
-import { loadWeather } from './weather.js';
+import { loadWeather, forNow } from './weather.js';
 import { renderMeteogram, tempColorForUnits } from './meteogram.js';
 import { mountRadar } from './radar.js';
 import { createLocationsSheet } from './locations-sheet.js';
@@ -12,13 +12,16 @@ import {
 } from './format.js';
 
 const STALE_MS = 10 * 60 * 1000;
+const SAVE_FRESH_MS = 30 * 60 * 1000; // background-saved forecasts are refreshed when older than this
 const $ = (s) => document.querySelector(s);
 
 const state = {
   units: places.getUnits(),
   selection: null, // { type: 'current' | 'place', place }
   model: null,
-  offline: false,
+  offline: false, // showing saved data because the last update failed
+  offlineReason: null, // 'network' (no connection) or 'error' (a service failed)
+  view: null, // the model adjusted to the present moment (see forNow)
   error: null,
   loading: false,
   seq: 0,
@@ -27,7 +30,7 @@ const state = {
 
 const sheet = createLocationsSheet({
   onSelect: (sel) => select(sel),
-  onFavoritesChanged: () => { renderHeader(); renderPager(); },
+  onFavoritesChanged: () => { renderHeader(); renderPager(); setTimeout(saveOthers, 500); },
   getUnits: () => state.units,
   getSelection: () => state.selection,
 });
@@ -60,15 +63,45 @@ async function load() {
     state.offline = false;
     state.error = null;
     places.setCachedWeather(sel.place, model);
+    setTimeout(saveOthers, 1500);
   } catch (e) {
     if (seq !== state.seq) return;
+    const network = navigator.onLine === false || e.name === 'TypeError' || e.name === 'AbortError';
+    state.offlineReason = network ? 'network' : 'error';
     if (state.model) state.offline = true;
-    else state.error = navigator.onLine === false ? 'You’re offline, and there’s no saved forecast for this place yet.' : 'Couldn’t load the forecast. Pull down to try again.';
+    else state.error = network ? 'No connection, and there’s no saved forecast for this place yet. It will load when you’re back online.' : 'Couldn’t load the forecast. Pull down to try again.';
   } finally {
     if (seq === state.seq) {
       state.loading = false;
       render();
     }
+  }
+}
+
+/**
+ * Save forecasts for the other places (current location and favorites) in the background,
+ * so they're available with no connection. Skips places saved in the last 30 minutes.
+ */
+let saving = false;
+async function saveOthers() {
+  if (saving || navigator.onLine === false) return;
+  saving = true;
+  try {
+    const selId = state.selection ? places.placeId(state.selection.place) : null;
+    for (const { place } of pagerList()) {
+      if (places.placeId(place) === selId) continue;
+      const saved = places.getCachedWeather(place);
+      if (saved && saved.version === 1 && Date.now() - saved.fetchedAt < SAVE_FRESH_MS) continue;
+      try {
+        const model = await loadWeather(place);
+        if (place.isCurrent && place.name) model.place.name = place.name;
+        places.setCachedWeather(place, model);
+      } catch {
+        if (navigator.onLine === false) break;
+      }
+    }
+  } finally {
+    saving = false;
   }
 }
 
@@ -107,7 +140,8 @@ function render() {
     main.querySelector('#retry')?.addEventListener('click', load);
     return;
   }
-  const m = state.model;
+  const m = forNow(state.model);
+  state.view = m;
   main.innerHTML = `
     <section id="alerts" aria-label="Weather alerts">${alertsHtml(m)}</section>
     <section class="card now" aria-label="Current conditions">${nowHtml(m)}</section>
@@ -133,7 +167,7 @@ function drawGraph() {
   const el = document.getElementById('graph');
   if (!el || !state.model) return;
   const prevScroll = el.querySelector('.mg-scroll')?.scrollLeft;
-  state.graph = renderMeteogram(el, state.model, state.units);
+  state.graph = renderMeteogram(el, forNow(state.model), state.units);
   if (prevScroll != null) el.querySelector('.mg-scroll').scrollLeft = prevScroll;
 }
 
@@ -184,7 +218,10 @@ function renderStatus() {
   const el = $('#status');
   const m = state.model;
   let html = '';
-  if (state.offline && m) html = `<div class="status">Offline · showing forecast from ${timeAgo(m.fetchedAt)}</div>`;
+  if (state.offline && m) {
+    const why = state.offlineReason === 'network' ? 'No connection' : 'Couldn’t update';
+    html = `<div class="status">${why} · showing weather saved ${timeAgo(m.fetchedAt)}</div>`;
+  }
   else if (state.loading && m) html = '<div class="status is-quiet">Updating…</div>';
   el.innerHTML = html;
 }
@@ -252,7 +289,9 @@ function nowHtml(m) {
   const aq = m.aq ? aqiCategory(m.aq.usAqi) : null;
   const source = c.source === 'NWS'
     ? `Observed at ${escapeHtml(c.station)} · ${timeAgo(c.time)} · NWS`
-    : 'Model estimate · Open-Meteo';
+    : c.source === 'Forecast'
+      ? `Forecast for this hour · saved ${timeAgo(m.fetchedAt)}`
+      : 'Model estimate · Open-Meteo';
   return `
     <div class="now-top">
       <div class="now-temp">${fmtTemp(c.tempC, u)}</div>
@@ -322,7 +361,7 @@ function footerHtml(m) {
 }
 
 function bindContent(main) {
-  main.querySelectorAll('[data-alert]').forEach((b) => b.addEventListener('click', () => openAlert(state.model.alerts[Number(b.dataset.alert)], state.model)));
+  main.querySelectorAll('[data-alert]').forEach((b) => b.addEventListener('click', () => openAlert(state.view.alerts[Number(b.dataset.alert)], state.view)));
   main.querySelectorAll('.day-row').forEach((b) => b.addEventListener('click', () => {
     const open = b.getAttribute('aria-expanded') === 'true';
     b.setAttribute('aria-expanded', String(!open));

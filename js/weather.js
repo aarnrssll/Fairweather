@@ -48,6 +48,8 @@ export function buildModel(place, f, aq, nwsRes, now = Date.now()) {
   const hourly = {
     time: h.time.map(toMs),
     temp: h.temperature_2m,
+    feels: h.apparent_temperature || null,
+    humidity: h.relative_humidity_2m || null,
     precip: h.precipitation,
     rain: h.rain,
     showers: h.showers,
@@ -154,6 +156,43 @@ export function buildModel(place, f, aq, nwsRes, now = Date.now()) {
     aq: aq?.current ? { usAqi: aq.current.us_aqi, pm25: aq.current.pm2_5 } : null,
     nwsStatus,
   };
+}
+
+/**
+ * Adjust a (possibly saved) model to the present moment, without any network:
+ * - if the current conditions are older than 90 minutes, use the forecast for this hour instead
+ * - recompute which day is "today" and the 3-hour pressure trend
+ * - drop alerts that have ended
+ */
+export function forNow(model, now = Date.now()) {
+  const tz = model.timezone;
+  const key = dayKey(now, tz);
+  const ti = model.daily.findIndex((d) => d.key === key);
+  const todayIdx = ti >= 0 ? ti : model.todayIdx;
+  const alerts = (model.alerts || []).filter((a) => !a.ends || a.ends > now);
+  let current = model.current;
+  const H = model.hourly;
+  const end = H.time[H.time.length - 1];
+  if (now - current.time > OBS_MAX_AGE_MS && now <= end + 3600e3) {
+    const i = nowIndex(H, now);
+    current = {
+      source: 'Forecast',
+      time: H.time[i],
+      tempC: H.temp[i],
+      feelsC: H.feels?.[i] ?? H.temp[i],
+      humidity: H.humidity?.[i] ?? null,
+      windKmh: H.wind[i],
+      gustKmh: H.gust[i],
+      windDir: H.windDir[i],
+      pressure: H.pressure[i],
+      pressureTrend: trend(H, now),
+      kind: codeKind(H.code[i]),
+      text: codeText(H.code[i]),
+      isDay: !!H.isDay[i],
+      station: null,
+    };
+  }
+  return { ...model, current, todayIdx, alerts };
 }
 
 /** Pressure change over the last 3 hours, from the hourly series. */
