@@ -58,7 +58,7 @@ last forecast it loaded.
 The map uses [Leaflet](https://leafletjs.com/) 1.9.4, included in `vendor/leaflet` (BSD-2-Clause).
 
 ## Install on your iPhone
-1. Open **https://aarnrssll.github.io/The-App/** in Safari.
+1. Open **https://aarnrssll.github.io/Fairweather/** in Safari.
 2. Tap the **Share** button, then **Add to Home Screen**.
 3. Open it from the new icon. Allow location access when asked if you want "Current location".
 
@@ -67,6 +67,10 @@ The site deploys to GitHub Pages automatically on every push to `main` (`.github
 1. On a free GitHub plan the repository must be **public** for Pages to work.
 2. Repository **Settings → Pages → Build and deployment → Source: GitHub Actions**.
 3. Merge to `main` (or run the workflow from the Actions tab).
+
+The site address follows the repository name (`https://aarnrssll.github.io/<repository>/`). If the
+repository is renamed, the old address stops working: redeploy, then add the app to the Home Screen again
+from the new address. The app itself uses relative paths, so it works at any address.
 
 Updates reach phones on their own: the deploy stamps each build with its commit id (shown at the bottom of
 Settings → About as "App version …"), the app checks for a new version whenever it's opened or brought back to the
