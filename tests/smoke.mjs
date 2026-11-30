@@ -5,7 +5,7 @@
 
 import { createRequire } from 'node:module';
 import { spawn } from 'node:child_process';
-import { readFileSync, mkdirSync, mkdtempSync, cpSync, writeFileSync, rmSync } from 'node:fs';
+import { readFileSync, mkdirSync, mkdtempSync, cpSync, writeFileSync, rmSync, readdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
@@ -166,6 +166,15 @@ async function main() {
   await new Promise((r) => setTimeout(r, 700));
   const browser = await chromium.launch();
   try {
+    // 0. Every app script is in the service worker's offline list (so new files aren't forgotten)
+    console.log('Offline file list');
+    {
+      const sw = readFileSync(path.join(ROOT, 'sw.js'), 'utf8');
+      const scripts = ['js', 'js/sections', 'js/sources'].flatMap((d) => readdirSync(path.join(ROOT, d)).filter((f) => f.endsWith('.js')).map((f) => `./${d}/${f}`));
+      const missing = scripts.filter((f) => !sw.includes(`'${f}'`));
+      check(missing.length === 0, `service worker lists every app script${missing.length ? ` (missing: ${missing.join(', ')})` : ` (${scripts.length} files)`}`);
+    }
+
     // 1. US place: NWS + Open-Meteo, alert, nearby fresh station
     console.log('US place (NWS + Open-Meteo)');
     {
@@ -456,6 +465,24 @@ async function main() {
       await page.goto(BASE);
       await page.waitForSelector('#welcome-locate');
       await shot(page, 'welcome');
+      const ver = await page.evaluate(async () => ({
+        saved: JSON.parse(localStorage.getItem('wx.settingsVersion')),
+        current: (await import('./js/settings.js')).SETTINGS_VERSION,
+      }));
+      check(ver.saved === ver.current, `a fresh install is stamped with the settings version (${ver.saved})`);
+      const mig = await page.evaluate(async () => {
+        const { migrate } = await import('./js/settings.js');
+        const steps = {
+          2: (s) => { s.layout.tiles.push({ id: 'dewpoint', visible: true }); return s; },
+          3: (s) => { s.theme = s.theme === 'night' ? 'dark' : s.theme; return s; },
+        };
+        const saved = { units: null, theme: 'night', layout: { tiles: [{ id: 'wind', visible: true }] } };
+        const from1 = migrate(structuredClone(saved), 1, 3, steps);
+        const from2 = migrate(structuredClone(saved), 2, 3, steps);
+        return { tiles1: from1.layout.tiles.map((t) => t.id).join(','), theme1: from1.theme, tiles2: from2.layout.tiles.map((t) => t.id).join(','), theme2: from2.theme };
+      });
+      check(mig.tiles1 === 'wind,dewpoint' && mig.theme1 === 'dark' && mig.tiles2 === 'wind' && mig.theme2 === 'dark',
+        'settings upgrade steps run in order, and only the ones after the saved version');
       await page.click('#welcome-locate');
       await loaded(page);
       check((await text(page, '.loc-name')) === 'Georgetown, CO', 'current location named from NWS (Georgetown, CO)');

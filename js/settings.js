@@ -1,0 +1,76 @@
+// User settings: units, appearance and the main-screen layout, plus the settings version.
+//
+// Settings are saved under their own keys (the early script in index.html reads 'wx.theme'
+// directly to avoid a flash of the wrong colors).
+//
+// ---- Changing what's saved ----
+// When a change needs settings already saved on phones to be updated (for example a new tile or
+// graph that saved layouts should get, or a renamed option), raise SETTINGS_VERSION and add a step
+// to MIGRATIONS under the new number. Steps run once, in order, the next time the app starts.
+// A fresh install has nothing to upgrade and is simply stamped with the current version.
+
+import { read, write } from './storage.js';
+import { UNIT_PRESETS } from './format.js';
+
+const K = { version: 'wx.settingsVersion', units: 'wx.units', theme: 'wx.theme', layout: 'wx.layout' };
+
+export const SETTINGS_VERSION = 1;
+
+/**
+ * Upgrade steps, keyed by the version they upgrade *to*. Each receives the saved settings
+ * { units, theme, layout } (a value is null when that setting was never saved) and returns them.
+ * Example for a new tile:
+ *   2: (s) => { s.layout?.tiles.push({ id: 'dewpoint', visible: true }); return s; },
+ */
+export const MIGRATIONS = {};
+
+/** Apply the steps after `from` up to `to`. Pure, so it can be tested with sample steps. */
+export function migrate(saved, from, to = SETTINGS_VERSION, steps = MIGRATIONS) {
+  let s = saved;
+  for (let v = from + 1; v <= to; v++) if (steps[v]) s = steps[v](s);
+  return s;
+}
+
+/** Run once at startup, before any setting is read. */
+export function runMigrations() {
+  const from = read(K.version, null);
+  if (from === SETTINGS_VERSION) return;
+  if (from != null && from < SETTINGS_VERSION) {
+    const s = migrate({ units: read(K.units, null), theme: read(K.theme, null), layout: read(K.layout, null) }, from);
+    for (const k of ['units', 'theme', 'layout']) if (s[k] != null) write(K[k], s[k]);
+  }
+  write(K.version, SETTINGS_VERSION);
+}
+
+// ---- Appearance: 'auto' | 'light' | 'dark' ----
+export function getTheme() { return read(K.theme, 'auto'); }
+export function setTheme(t) { write(K.theme, t); }
+
+// ---- Units: { temp, wind, precip, pressure } ----
+export function getUnits() { return read(K.units, null) || { ...UNIT_PRESETS.us }; }
+export function setUnits(u) { write(K.units, u); }
+
+// ---- Main-screen layout: order and visibility of sections, condition tiles and graphs ----
+export const SECTIONS = [['daily', '7-day forecast'], ['graph', 'Forecast graph'], ['radar', 'Radar']];
+// Third value: shown by default. New graphs start switched off.
+export const GRAPHS = [
+  ['temp', 'Temperature'], ['precip', 'Precipitation & clouds'], ['wind', 'Wind'], ['pressure', 'Pressure'],
+  ['humidity', 'Humidity', false], ['uv', 'UV index', false],
+];
+export const GRAPH_EXTRAS = [['feels', 'Feels like on the Temperature graph'], ['pop', 'Chance of precipitation on the Precipitation graph']];
+export const GRAPH_DAYS = [1, 2, 3, 5, 7, 10, 14];
+const DEFAULT_GRAPH_DAYS = 7;
+export const TILES = [['wind', 'Wind'], ['humidity', 'Humidity'], ['pressure', 'Pressure'], ['aqi', 'Air quality'], ['uv', 'UV index'], ['sun', 'Sunrise & sunset']];
+
+const defaults = (known) => known.map(([id, , shown]) => ({ id, visible: shown !== false }));
+export function defaultLayout() {
+  return {
+    sections: defaults(SECTIONS),
+    tiles: defaults(TILES),
+    graphs: defaults(GRAPHS),
+    graphDays: DEFAULT_GRAPH_DAYS,
+    graphExtras: Object.fromEntries(GRAPH_EXTRAS.map(([id]) => [id, false])),
+  };
+}
+export function getLayout() { return read(K.layout, null) || defaultLayout(); }
+export function setLayout(l) { write(K.layout, l); }

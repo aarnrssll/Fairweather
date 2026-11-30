@@ -1,6 +1,7 @@
 // The Locations sheet: current location, search, favorites (add, remove, reorder).
 
 import * as places from './places.js';
+import { getCachedWeather } from './cache.js';
 import { searchPlaces, getCurrentMany } from './sources/openmeteo.js';
 import { weatherIcon, ICON } from './icons.js';
 import { codeKind, fmtTemp, escapeHtml } from './format.js';
@@ -198,7 +199,7 @@ export function createLocationsSheet({ onSelect, onFavoritesChanged, getUnits, g
     if (!list.length) return;
     // Saved forecasts first (works with no connection), then live values when available.
     for (const p of list) {
-      const saved = places.getCachedWeather(p);
+      const saved = getCachedWeather(p);
       if (!saved) continue;
       try {
         const c = forNow(saved).current;
@@ -213,7 +214,7 @@ export function createLocationsSheet({ onSelect, onFavoritesChanged, getUnits, g
         if (d?.current) {
           temps.set(places.placeId(list[i]), {
             temp: d.current.temperature_2m, kind: codeKind(d.current.weather_code), isDay: !!d.current.is_day,
-            moon: moonFor(Date.now(), places.getCachedWeather(list[i]), list[i].lat),
+            moon: moonFor(Date.now(), getCachedWeather(list[i]), list[i].lat),
           });
         }
       });

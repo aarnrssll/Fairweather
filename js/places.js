@@ -1,31 +1,10 @@
-// Current location, favorites, last viewed place, cached weather — all stored on the phone.
+// Places: names and labels, favorites, the last viewed place, and the phone's current location.
 
-import { US_STATES } from './sources/openmeteo.js';
-import { UNIT_PRESETS } from './format.js';
-import { fetchJson } from './sources/openmeteo.js';
+import { US_STATES, fetchJson } from './sources/openmeteo.js';
 import { getPoint } from './sources/nws.js';
+import { read, write } from './storage.js';
 
-const K = {
-  favorites: 'wx.favorites',
-  last: 'wx.last',
-  current: 'wx.currentPlace',
-  units: 'wx.units',
-  layout: 'wx.layout',
-  data: 'wx.data.',
-};
-
-function read(key, fallback) {
-  try {
-    const v = localStorage.getItem(key);
-    return v == null ? fallback : JSON.parse(v);
-  } catch { return fallback; }
-}
-function write(key, value) {
-  try { localStorage.setItem(key, JSON.stringify(value)); return true; } catch { return false; }
-}
-function remove(key) {
-  try { localStorage.removeItem(key); } catch { /* ignore */ }
-}
+const K = { favorites: 'wx.favorites', last: 'wx.last', current: 'wx.currentPlace' };
 
 export function placeId(p) {
   return `${p.lat.toFixed(3)},${p.lon.toFixed(3)}`;
@@ -89,53 +68,7 @@ export function setLast(sel) {
   write(K.last, sel.type === 'current' ? { type: 'current' } : { type: 'place', place: pickPlace(sel.place) });
 }
 
-export function getTheme() { return read('wx.theme', 'auto'); }
-export function setTheme(t) { write('wx.theme', t); }
-
-export function getUnits() { return read(K.units, null) || { ...UNIT_PRESETS.us }; }
-export function setUnits(u) { write(K.units, u); }
-
-// ---- Main-screen layout: order and visibility of sections and condition tiles ----
-export const SECTIONS = [['daily', '7-day forecast'], ['graph', 'Forecast graph'], ['radar', 'Radar']];
-// Third value: shown by default. New graphs start switched off.
-export const GRAPHS = [
-  ['temp', 'Temperature'], ['precip', 'Precipitation & clouds'], ['wind', 'Wind'], ['pressure', 'Pressure'],
-  ['humidity', 'Humidity', false], ['uv', 'UV index', false],
-];
-export const GRAPH_EXTRAS = [['feels', 'Feels like on the Temperature graph'], ['pop', 'Chance of precipitation on the Precipitation graph']];
-export const GRAPH_DAYS = [1, 2, 3, 5, 7, 10, 14];
-const DEFAULT_GRAPH_DAYS = 7;
-export const TILES = [['wind', 'Wind'], ['humidity', 'Humidity'], ['pressure', 'Pressure'], ['aqi', 'Air quality'], ['uv', 'UV index'], ['sun', 'Sunrise & sunset']];
-
-const defaults = (known) => known.map(([id, , shown]) => ({ id, visible: shown !== false }));
-export function defaultLayout() {
-  return {
-    sections: defaults(SECTIONS),
-    tiles: defaults(TILES),
-    graphs: defaults(GRAPHS),
-    graphDays: DEFAULT_GRAPH_DAYS,
-    graphExtras: Object.fromEntries(GRAPH_EXTRAS.map(([id]) => [id, false])),
-  };
-}
-export function getLayout() { return read(K.layout, null) || defaultLayout(); }
-export function setLayout(l) { write(K.layout, l); }
-
 export function getSavedCurrentPlace() { return read(K.current, null); }
-
-// ---- Cached weather, so the app opens instantly and works offline ----
-export function getCachedWeather(p) { return read(K.data + placeId(p), null); }
-export function setCachedWeather(p, model) {
-  if (write(K.data + placeId(p), model)) return;
-  // Storage full: drop other cached places, then try once more.
-  try {
-    const keep = new Set([K.data + placeId(p)]);
-    for (let i = localStorage.length - 1; i >= 0; i--) {
-      const k = localStorage.key(i);
-      if (k && k.startsWith(K.data) && !keep.has(k)) remove(k);
-    }
-  } catch { /* ignore */ }
-  write(K.data + placeId(p), model);
-}
 
 // ---- Current location ----
 export class LocationError extends Error {
