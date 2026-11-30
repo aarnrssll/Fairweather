@@ -28,7 +28,8 @@ last forecast it loaded.
     colors and Dark the "Midnight" colors.
   - Units for each measurement: temperature (°F/°C), wind (mph, km/h, m/s, knots), precipitation (in/mm)
     and pressure (inHg/hPa), with quick **US** and **Metric** presets.
-  - Main screen: show, hide and reorder the Radar, Forecast graph and 7-day forecast sections.
+  - Main screen: show, hide and reorder the 7-day forecast, Forecast graph and Radar sections (in that order by
+    default).
   - Forecast graph: time period (1, 2, 3, 5, 7, 10 or 14 days; periods over 7 days use Open-Meteo, since
     NWS forecasts stop at 7 days), and show, hide and reorder the Temperature, Precipitation & clouds, Wind
     and Pressure graphs, plus Humidity and UV index graphs (off by default). Extras (off by default): a
