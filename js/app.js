@@ -12,6 +12,7 @@ import { createLocationsSheet } from './locations-sheet.js';
 import { applyTheme } from './theme.js';
 import { setupGestures } from './gestures.js';
 import { watchForUpdates } from './updates.js';
+import { isInstalled, showInstallSteps } from './install.js';
 import { BUILD } from './version.js';
 import { weatherIcon, ICON } from './icons.js';
 import { timeAgo, escapeHtml } from './format.js';
@@ -181,6 +182,7 @@ function render() {
     main.innerHTML = welcomeHtml();
     main.querySelector('#welcome-locate').addEventListener('click', startWithLocation);
     main.querySelector('#welcome-search').addEventListener('click', () => sheet.open());
+    main.querySelector('#welcome-install')?.addEventListener('click', showInstallSteps);
     return;
   }
   if (!state.model) {
@@ -291,6 +293,7 @@ function welcomeHtml() {
     <p>The forecast, without the subscription.</p>
     <button class="btn" id="welcome-locate" type="button">${ICON.locate} Use my location</button>
     <button class="btn btn-secondary" id="welcome-search" type="button">${ICON.search} Search for a place</button>
+    ${isInstalled() ? '' : '<button class="text-btn welcome-install" id="welcome-install" type="button">How to add Fairweather to your Home Screen</button>'}
     <p class="welcome-error" id="welcome-error" hidden></p>
   </div>`;
 }
@@ -324,9 +327,11 @@ $('#fav-btn').addEventListener('click', () => {
   renderPager();
 });
 $('#settings-btn').addEventListener('click', () => settingsSheet.open());
-$('#alert-dialog').addEventListener('click', (e) => {
-  if (e.target.matches('#alert-dialog, .dlg-close')) $('#alert-dialog').close();
-});
+for (const id of ['#alert-dialog', '#install-dialog']) {
+  $(id).addEventListener('click', (e) => {
+    if (e.target.matches(`${id}, .dlg-close`)) $(id).close(); // tap outside or Close
+  });
+}
 
 // ---------------- Gestures: swipe between places, pull to refresh ----------------
 

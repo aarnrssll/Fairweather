@@ -483,3 +483,10 @@ body.radar-full { overflow: hidden; }
 /* Moon */
 .day-moonicon { display: inline-flex; }
 .welcome-logo { border-radius: 22%; box-shadow: 0 6px 16px rgba(15, 34, 51, 0.22); }
+
+/* Add to Home Screen instructions */
+.welcome-install { font-size: 15px; margin-top: 4px; }
+.install-steps { margin: 12px 0; padding-left: 22px; font-size: 16px; line-height: 1.5; }
+.install-steps li { margin-bottom: 10px; }
+.inline-glyph { vertical-align: -3px; color: var(--accent); }
+.install-note { color: var(--text-secondary); font-size: 14px; margin: 0; }

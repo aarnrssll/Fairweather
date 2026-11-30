@@ -187,7 +187,7 @@ async function main() {
       check((await text(page, '.alert')).includes('Winter Storm Warning'), 'alert banner shown');
       await page.click('.alert');
       check((await text(page, '#alert-dialog')).includes('What to do'), 'alert details open with instructions');
-      await page.click('.dlg-close');
+      await page.click('#alert-dialog .dlg-close');
       const ab = await about(page);
       check(ab.includes('Observed at Granby') && ab.includes('Current conditions · Georgetown, CO'), 'About says current conditions come from the NWS station');
       check(await page.locator('.now-source').count() === 0, 'the source line is no longer on the main screen');
@@ -467,6 +467,14 @@ async function main() {
       await shot(page, 'welcome');
       check((await text(page, '.welcome h1')) === 'Fairweather', 'welcome screen says Fairweather');
       check((await text(page, '.welcome p')) === 'The forecast, without the subscription.', 'welcome screen shows the tagline');
+      await page.click('#welcome-install');
+      await page.waitForSelector('#install-dialog[open]');
+      const steps = await page.$$eval('#install-dialog .install-steps li', (els) => els.map((e) => e.textContent.replace(/\s+/g, ' ').trim()));
+      check(steps.length === 4 && steps[1].includes('Share') && steps[2].includes('Add to Home Screen') && steps[3].includes('Add'),
+        `"How to add to Home Screen" opens step-by-step instructions (${steps.length} steps)`);
+      await shot(page, 'install-steps');
+      await page.click('#install-dialog .dlg-close');
+      check(await page.locator('#install-dialog[open]').count() === 0, 'the instructions close');
       const ver = await page.evaluate(async () => ({
         saved: JSON.parse(localStorage.getItem('wx.settingsVersion')),
         current: (await import('./js/settings.js')).SETTINGS_VERSION,
@@ -555,7 +563,10 @@ async function main() {
     console.log('Location permission denied');
     {
       const { page, errors, context } = await newPage(browser, { geo: 'denied' });
+      await page.addInitScript(() => Object.defineProperty(navigator, 'standalone', { value: true })); // opened from the Home Screen
       await page.goto(BASE);
+      await page.waitForSelector('#welcome-locate');
+      check(await page.locator('#welcome-install').count() === 0, 'no Home Screen instructions when already opened from the Home Screen');
       await page.click('#welcome-locate');
       await page.waitForSelector('#welcome-error:not([hidden])');
       check((await text(page, '#welcome-error')).includes('Location access is off'), 'welcome screen explains how to turn location on');
