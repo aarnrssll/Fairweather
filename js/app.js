@@ -7,8 +7,9 @@ import { mountRadar, destroyRadar } from './radar.js';
 import { createSettingsSheet } from './settings-sheet.js';
 import { BUILD } from './version.js';
 import { THEMES } from './themes.js';
+import { moonFor, illumination, phaseName } from './moon.js';
 import { createLocationsSheet } from './locations-sheet.js';
-import { weatherIcon, ICON } from './icons.js';
+import { weatherIcon, moonIcon, ICON } from './icons.js';
 import {
   fmtTemp, fmtWind, fmtPressure, fmtPrecip, fmtTime, fmtWeekday, fmtCoords, fmtElevation,
   compass, codeKind, codeText, aqiCategory, uvCategory, timeAgo, escapeHtml, convTemp,
@@ -354,6 +355,16 @@ function nowHtml(m) {
       ? `<span class="tile-value">${Math.round(m.aq.usAqi)}</span><span class="tile-sub"><span class="status-dot status-${aq.status}" aria-hidden="true"></span>${aq.label}</span>`
       : '<span class="tile-value">–</span>'}`,
     uv: () => `<span class="tile-label">UV index</span><span class="tile-value">${today?.uv != null ? Math.round(today.uv) : '–'}</span><span class="tile-sub">${uvCategory(today?.uv)}</span>`,
+    moon: () => {
+      const mp = moonFor(Date.now(), m);
+      const pct = Math.round(illumination(mp.phase) * 100);
+      const time = (t) => (t ? fmtTime(t, m.timezone) : '–');
+      return `<span class="tile-label">Moon</span>
+        <span class="tile-value tile-moon">${moonIcon(mp, 22)} ${pct}% <span class="tile-unit">lit</span></span>
+        <span class="tile-sub">${phaseName(mp.phase)}</span>
+        <span class="tile-sub">↑ ${time(today?.moonrise)}</span>
+        <span class="tile-sub">↓ ${time(today?.moonset)}</span>`;
+    },
     sun: () => `<span class="tile-label">Sun</span><span class="tile-value tile-small">↑ ${today ? fmtTime(today.sunrise, m.timezone) : '–'}</span><span class="tile-value tile-small">↓ ${today ? fmtTime(today.sunset, m.timezone) : '–'}</span>`,
   };
   const tileIds = state.layout.tiles.filter((x) => x.visible).map((x) => x.id);
@@ -363,7 +374,7 @@ function nowHtml(m) {
   return `
     <div class="now-top">
       <div class="now-temp">${fmtTemp(c.tempC, u)}</div>
-      <div class="now-icon">${weatherIcon(c.kind, c.isDay, 76, c.text)}</div>
+      <div class="now-icon">${weatherIcon(c.kind, c.isDay, 76, c.text, c.isDay ? null : moonFor(Date.now(), m))}</div>
     </div>
     <div class="now-text">${escapeHtml(c.text)}</div>
     <div class="now-sub">Feels like ${fmtTemp(c.feelsC, u)} · H ${fmtTemp(today?.high, u)} · L ${fmtTemp(today?.low, u)}</div>
@@ -390,16 +401,19 @@ function dailyHtml(m) {
     const c1 = tempColorForUnits(convTemp(d.low, u), u);
     const c2 = tempColorForUnits(convTemp(d.high, u), u);
     const name = k === 0 ? 'Today' : fmtWeekday(d.date + 12 * 3600e3, m.timezone);
+    const mp = moonFor(d.date + 12 * 3600e3, m);
+    const moonText = `${phaseName(mp.phase)}, ${Math.round(illumination(mp.phase) * 100)}% lit`;
     const details = d.nws?.length
-      ? d.nws.map((p) => `<p><strong>${escapeHtml(p.name)}:</strong> ${escapeHtml(p.detailedForecast)}</p>`).join('') + '<p class="src">National Weather Service</p>'
+      ? d.nws.map((p) => `<p><strong>${escapeHtml(p.name)}:</strong> ${escapeHtml(p.detailedForecast)}</p>`).join('') + `<p class="day-moon">${moonIcon(mp, 18)} Moon: ${moonText}</p>` + '<p class="src">National Weather Service</p>'
       : `<p>${escapeHtml(codeText(d.code))}. High ${fmtTemp(d.high, u)}, low ${fmtTemp(d.low, u)}.
           ${d.pop != null ? `Chance of precipitation ${d.pop}%.` : ''} ${d.precipSum > 0 ? `Total ${fmtPrecip(d.precipSum, u)}.` : ''}
-          ${d.uv != null ? `UV index ${Math.round(d.uv)}.` : ''}</p><p class="src">Open-Meteo</p>`;
+          ${d.uv != null ? `UV index ${Math.round(d.uv)}.` : ''}</p><p class="day-moon">${moonIcon(mp, 18)} Moon: ${moonText}</p><p class="src">Open-Meteo</p>`;
     return `<li class="day">
       <button class="day-row" type="button" aria-expanded="false" aria-controls="day-${k}">
         <span class="day-name">${name}</span>
         <span class="day-icon">${weatherIcon(codeKind(d.code), true, 28, codeText(d.code))}</span>
         <span class="day-pop">${d.pop >= 20 ? `${d.pop}%` : ''}</span>
+        <span class="day-moonicon">${moonIcon(mp, 18, `Moon: ${moonText}`)}</span>
         <span class="day-lo">${fmtTemp(d.low, u)}</span>
         <span class="day-bar" aria-hidden="true"><span style="left:${left.toFixed(1)}%;width:${width.toFixed(1)}%;background:linear-gradient(90deg,${c1},${c2})"></span></span>
         <span class="day-hi">${fmtTemp(d.high, u)}</span>

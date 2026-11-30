@@ -17,7 +17,7 @@ const CURRENT_VARS = [
 ];
 const DAILY_VARS = [
   'weather_code', 'temperature_2m_max', 'temperature_2m_min', 'precipitation_probability_max',
-  'precipitation_sum', 'snowfall_sum', 'sunrise', 'sunset', 'uv_index_max',
+  'precipitation_sum', 'snowfall_sum', 'sunrise', 'sunset', 'uv_index_max', 'moon_phase', 'moonrise', 'moonset',
 ];
 
 export async function fetchJson(url, { timeout = 10000, headers } = {}) {

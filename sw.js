@@ -16,6 +16,7 @@ const SHELL = [
   './js/app.js',
   './js/version.js',
   './js/themes.js',
+  './js/moon.js',
   './js/format.js',
   './js/icons.js',
   './js/places.js',

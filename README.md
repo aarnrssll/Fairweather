@@ -15,6 +15,8 @@ last forecast it loaded.
   - humidity, and UV index with its Low → Extreme bands (both optional)
 
   Tap the graph to read every value for that hour; scroll sideways to see the whole week.
+- **Moon:** phase-accurate moon icons everywhere (flipped for the southern hemisphere), a moon for each day in the
+  7-day forecast, and a Moon tile with % lit, phase name and moonrise/moonset (data from Open-Meteo).
 - **Radar map:** the last 2 hours of radar around the place, with play/pause, a time slider and a
   full-screen mode you can pan and zoom. NOAA/NWS radar for the lower 48 states, RainViewer elsewhere.
 - **7-day forecast.** Tap a day to read the National Weather Service forecast text.
@@ -22,8 +24,8 @@ last forecast it loaded.
 - **Locations:** use your current location, search by city, "City, State" or ZIP code, and save
   **favorites**. Swipe left or right to move between them. Favorites are stored on the phone.
 - **Settings** (gear button):
-  - Appearance: Automatic (follows the phone's light/dark setting) or one of six color themes: Ocean,
-    Forest and Sunset (light), Midnight, Graphite and Dusk (dark).
+  - Appearance: Automatic (follows the phone's light/dark setting), Light or Dark. Light uses the "Ocean"
+    colors and Dark the "Midnight" colors.
   - Units for each measurement: temperature (°F/°C), wind (mph, km/h, m/s, knots), precipitation (in/mm)
     and pressure (inHg/hPa), with quick **US** and **Metric** presets.
   - Main screen: show, hide and reorder the Radar, Forecast graph and 7-day forecast sections.
@@ -31,7 +33,7 @@ last forecast it loaded.
     NWS forecasts stop at 7 days), and show, hide and reorder the Temperature, Precipitation & clouds, Wind
     and Pressure graphs, plus Humidity and UV index graphs (off by default). Extras (off by default): a
     feels-like line on the Temperature graph, and a chance-of-precipitation row on the Precipitation graph.
-  - Condition tiles: show, hide and reorder Wind, Humidity, Pressure, Air quality, UV index and Sunrise & sunset.
+  - Condition tiles: show, hide and reorder Wind, Humidity, Pressure, Air quality, UV index, Sunrise & sunset and Moon.
   - Settings are saved on the phone; "Reset layout to default" restores the original layout.
   - About: app version, where the current conditions come from for the place you're viewing (a nearby
     NWS station, Open-Meteo's model, or the saved forecast when offline), and data credits.

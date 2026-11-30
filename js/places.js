@@ -2,6 +2,7 @@
 
 import { US_STATES } from './sources/openmeteo.js';
 import { normalizeUnits } from './format.js';
+import { LEGACY_THEMES } from './themes.js';
 import { fetchJson } from './sources/openmeteo.js';
 import { getPoint } from './sources/nws.js';
 
@@ -90,7 +91,11 @@ export function setLast(sel) {
   write(K.last, sel.type === 'current' ? { type: 'current' } : { type: 'place', place: pickPlace(sel.place) });
 }
 
-export function getTheme() { const t = read('wx.theme', 'auto'); return typeof t === 'string' ? t : 'auto'; }
+export function getTheme() {
+  let t = read('wx.theme', 'auto');
+  if (LEGACY_THEMES[t]) { t = LEGACY_THEMES[t]; write('wx.theme', t); } // a removed theme → Light or Dark
+  return ['auto', 'light', 'dark'].includes(t) ? t : 'auto';
+}
 export function setTheme(t) { write('wx.theme', t); }
 
 export function getUnits() { return normalizeUnits(read(K.units, null)); }
@@ -106,7 +111,7 @@ export const GRAPHS = [
 export const GRAPH_EXTRAS = [['feels', 'Feels like on the Temperature graph'], ['pop', 'Chance of precipitation on the Precipitation graph']];
 export const GRAPH_DAYS = [1, 2, 3, 5, 7, 10, 14];
 const DEFAULT_GRAPH_DAYS = 7;
-export const TILES = [['wind', 'Wind'], ['humidity', 'Humidity'], ['pressure', 'Pressure'], ['aqi', 'Air quality'], ['uv', 'UV index'], ['sun', 'Sunrise & sunset']];
+export const TILES = [['wind', 'Wind'], ['humidity', 'Humidity'], ['pressure', 'Pressure'], ['aqi', 'Air quality'], ['uv', 'UV index'], ['sun', 'Sunrise & sunset'], ['moon', 'Moon']];
 
 function normalizeList(list, known) {
   const ids = known.map(([id]) => id);
