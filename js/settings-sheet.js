@@ -56,7 +56,7 @@ export function createSettingsSheet({ getTheme, setTheme, getUnits, setUnits, ge
     const a = getAbout();
     aboutList.innerHTML = `
       <li class="about-item">
-        <span class="row-title">Weather</span>
+        <span class="row-title">Fairweather</span>
         <span class="row-sub" id="about-version">App version ${escapeHtml(a.build)}</span>
       </li>
       ${a.source ? `<li class="about-item" id="about-current">

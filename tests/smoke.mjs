@@ -260,7 +260,7 @@ async function main() {
       });
       check(flip.north === '1' && flip.south === '0', 'the lit side flips for the southern hemisphere');
       check(ab.includes('Open-Meteo.com') && ab.includes('CC BY 4.0') && ab.includes('National Weather Service') && ab.includes('RainViewer') && ab.includes('OpenStreetMap'), 'About credits all data sources');
-      check(/App version \S+/.test(ab), 'About shows the app version');
+      check(/Fairweather\s+App version \S+/.test(ab), 'About shows the app name and version');
       check(!(await text(page, '.foot')).includes('App version') && !(await text(page, '.foot')).includes('Weather data by'), 'version and credits are no longer in the footer');
       check(!(await page.locator('#content').innerText()).includes('Next 48 hours') && await page.locator('.hourly').count() === 0, 'no "Next 48 hours" card');
       await shot(page, 'us-light');
@@ -465,6 +465,7 @@ async function main() {
       await page.goto(BASE);
       await page.waitForSelector('#welcome-locate');
       await shot(page, 'welcome');
+      check((await text(page, '.welcome h1')) === 'Fairweather', 'welcome screen says Fairweather');
       const ver = await page.evaluate(async () => ({
         saved: JSON.parse(localStorage.getItem('wx.settingsVersion')),
         current: (await import('./js/settings.js')).SETTINGS_VERSION,
@@ -713,6 +714,9 @@ async function main() {
       await page.click('#settings-done');
       const man = await page.evaluate(async () => (await fetch('manifest.webmanifest')).json());
       check(man.display === 'standalone' && man.icons.length === 3, 'manifest is standalone with icons');
+      check(man.name === 'Fairweather' && man.short_name === 'Fairweather' && await page.title() === 'Fairweather'
+        && await page.evaluate(() => document.querySelector('meta[name="apple-mobile-web-app-title"]').content) === 'Fairweather',
+        'the app is named Fairweather (manifest, Home Screen label, page title)');
       for (const src of ['icons/icon-192.png', 'icons/icon-512.png', 'icons/icon-maskable-512.png', 'icons/apple-touch-icon.png']) {
         const ok = await page.evaluate(async (s) => (await fetch(s)).ok, src);
         check(ok, `${src} loads`);

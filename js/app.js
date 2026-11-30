@@ -286,8 +286,8 @@ function renderStatus() {
 
 function welcomeHtml() {
   return `<div class="welcome">
-    <div class="welcome-icon">${weatherIcon('partly', true, 72)}</div>
-    <h1>Weather</h1>
+    <img class="welcome-logo" src="icons/icon-192.png" width="88" height="88" alt="">
+    <h1>Fairweather</h1>
     <p>Forecasts from the National Weather Service and Open-Meteo.</p>
     <button class="btn" id="welcome-locate" type="button">${ICON.locate} Use my location</button>
     <button class="btn btn-secondary" id="welcome-search" type="button">${ICON.search} Search for a place</button>

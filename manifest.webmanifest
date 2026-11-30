@@ -1,6 +1,6 @@
 {
-  "name": "Weather",
-  "short_name": "Weather",
+  "name": "Fairweather",
+  "short_name": "Fairweather",
   "description": "Forecasts from the National Weather Service and Open-Meteo, with a detailed forecast graph.",
   "start_url": "./",
   "scope": "./",

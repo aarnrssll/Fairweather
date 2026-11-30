@@ -1,5 +1,5 @@
 {
-  "name": "weather",
+  "name": "fairweather",
   "private": true,
   "description": "Weather web app for the iPhone Home Screen. No build step; this file only pins the test tools.",
   "scripts": {
