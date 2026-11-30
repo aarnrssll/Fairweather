@@ -11,8 +11,8 @@ async function settle(promise) {
 }
 
 /** Fetch everything for a place. Throws only if Open-Meteo (the backbone) fails. */
-export async function loadWeather(place) {
-  const forecastP = om.getForecast(place);
+export async function loadWeather(place, { days = 7 } = {}) {
+  const forecastP = om.getForecast(place, days);
   const aqP = settle(om.getAirQuality(place));
   const nwsP = settle(loadNws(place));
 
@@ -50,6 +50,8 @@ export function buildModel(place, f, aq, nwsRes, now = Date.now()) {
     temp: h.temperature_2m,
     feels: h.apparent_temperature || null,
     humidity: h.relative_humidity_2m || null,
+    dew: h.dew_point_2m || null,
+    uv: h.uv_index || null,
     precip: h.precipitation,
     rain: h.rain,
     showers: h.showers,

@@ -7,7 +7,7 @@ const AIR = 'https://air-quality-api.open-meteo.com/v1/air-quality';
 const GEO = 'https://geocoding-api.open-meteo.com/v1/search';
 
 export const HOURLY_VARS = [
-  'temperature_2m', 'apparent_temperature', 'relative_humidity_2m', 'precipitation', 'rain', 'showers', 'snowfall', 'precipitation_probability',
+  'temperature_2m', 'apparent_temperature', 'relative_humidity_2m', 'dew_point_2m', 'uv_index', 'precipitation', 'rain', 'showers', 'snowfall', 'precipitation_probability',
   'cloud_cover_low', 'cloud_cover_mid', 'cloud_cover_high',
   'wind_speed_10m', 'wind_gusts_10m', 'wind_direction_10m', 'pressure_msl', 'weather_code', 'is_day',
 ];
@@ -36,14 +36,14 @@ export async function fetchJson(url, { timeout = 10000, headers } = {}) {
   }
 }
 
-export function forecastUrl(place) {
+export function forecastUrl(place, days = 7) {
   const p = new URLSearchParams({
     latitude: place.lat.toFixed(4),
     longitude: place.lon.toFixed(4),
     timezone: 'auto',
     timeformat: 'unixtime',
     past_days: '1',
-    forecast_days: '7',
+    forecast_days: String(Math.min(16, Math.max(7, days))),
     current: CURRENT_VARS.join(','),
     hourly: HOURLY_VARS.join(','),
     daily: DAILY_VARS.join(','),
@@ -52,8 +52,8 @@ export function forecastUrl(place) {
   return `${FORECAST}?${p}`;
 }
 
-export async function getForecast(place) {
-  return fetchJson(forecastUrl(place));
+export async function getForecast(place, days = 7) {
+  return fetchJson(forecastUrl(place, days));
 }
 
 export async function getAirQuality(place) {

@@ -42,9 +42,20 @@ const settings = createSettingsSheet({
   getUnits: () => state.units,
   setUnits: (u) => { places.setUnits(u); state.units = places.getUnits(); render(); },
   getLayout: () => places.getLayout(),
-  setLayout: (l) => { places.setLayout(l); state.layout = places.getLayout(); render(); },
+  setLayout: (l) => {
+    places.setLayout(l);
+    state.layout = places.getLayout();
+    render();
+    // A longer graph period than the saved forecast covers: fetch more days.
+    if (state.model && forecastDays(state.model) < state.layout.graphDays) load();
+  },
   getAbout,
 });
+
+/** Days of forecast in a model from today on (it also holds yesterday). */
+function forecastDays(model) {
+  return Math.max(0, (model?.daily?.length || 1) - 1);
+}
 
 /** Facts for Settings → About: version, and where the current conditions come from. */
 function getAbout() {
@@ -81,7 +92,7 @@ async function load() {
   state.loading = true;
   renderStatus();
   try {
-    const model = await loadWeather(sel.place);
+    const model = await loadWeather(sel.place, { days: state.layout.graphDays });
     if (seq !== state.seq) return;
     // A current-location place gets its name from the lookup; keep it.
     if (sel.type === 'current' && sel.place.name) model.place.name = sel.place.name;
@@ -117,9 +128,9 @@ async function saveOthers() {
     for (const { place } of pagerList()) {
       if (places.placeId(place) === selId) continue;
       const saved = places.getCachedWeather(place);
-      if (saved && saved.version === 1 && Date.now() - saved.fetchedAt < SAVE_FRESH_MS) continue;
+      if (saved && saved.version === 1 && Date.now() - saved.fetchedAt < SAVE_FRESH_MS && forecastDays(saved) >= state.layout.graphDays) continue;
       try {
-        const model = await loadWeather(place);
+        const model = await loadWeather(place, { days: state.layout.graphDays });
         if (place.isCurrent && place.name) model.place.name = place.name;
         places.setCachedWeather(place, model);
       } catch {
@@ -198,7 +209,11 @@ function drawGraph() {
   const el = document.getElementById('graph');
   if (!el || !state.model) return;
   const prevScroll = el.querySelector('.mg-scroll')?.scrollLeft;
-  state.graph = renderMeteogram(el, forNow(state.model), state.units);
+  state.graph = renderMeteogram(el, forNow(state.model), state.units, {
+    panels: state.layout.graphs.filter((x) => x.visible).map((x) => x.id),
+    days: state.layout.graphDays,
+    extras: state.layout.graphExtras,
+  });
   if (prevScroll != null) el.querySelector('.mg-scroll').scrollLeft = prevScroll;
 }
 

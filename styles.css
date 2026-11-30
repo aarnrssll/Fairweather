@@ -430,3 +430,29 @@ body.radar-full { overflow: hidden; }
 .about-credits li { margin: 3px 0; }
 /* Keep the map library's internal layers (z-index up to 1000) inside the map, below sheets and dialogs. */
 .radar-map { position: relative; isolation: isolate; z-index: 0; }
+.setting-stack { flex-direction: column; align-items: stretch; gap: 8px; padding: 12px 14px; }
+.segmented-full { display: flex; }
+.segmented-full button { flex: 1; min-width: 0; padding: 0 4px; white-space: nowrap; }
+.segmented-full button.is-on { flex: 1.8; }
+.mg-empty { margin: 0 16px; color: var(--text-secondary); font-size: 14px; }
+
+/* Extra graphs: feels like, humidity, UV, chance of precipitation */
+:root { --series-humidity: #00b894; --series-uv: #6a4ce2; --extreme: #9b4dca; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --series-humidity: #00a888; --series-uv: #9887ef; } }
+:root[data-theme="dark"] { --series-humidity: #00a888; --series-uv: #9887ef; }
+.mg-feels { stroke: var(--text-secondary); stroke-width: 1.5; stroke-dasharray: 5 4; }
+.mg-humidity { stroke: var(--series-humidity); }
+.mg-uv { stroke: var(--series-uv); }
+.mg-uvband { fill-opacity: 0.12; }
+.mg-uv-good { fill: var(--good); }
+.mg-uv-warning { fill: var(--warning); }
+.mg-uv-serious { fill: var(--serious); }
+.mg-uv-critical { fill: var(--critical); }
+.mg-uv-extreme { fill: var(--extreme); }
+.mg-pop { fill: var(--series-rain); }
+.mg-dot-feels { fill: var(--text-secondary); }
+.mg-dot-hum { fill: var(--series-humidity); }
+.mg-dot-uv { fill: var(--series-uv); }
+.sw-temp { background: var(--temp-line); }
+.sw-feels { background: none; border-top: 2px dashed var(--text-secondary); height: 0 !important; vertical-align: 3px !important; }
+.extra-title { white-space: normal; font-weight: 500; }

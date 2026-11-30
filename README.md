@@ -7,11 +7,12 @@ last forecast it loaded.
 ## What it shows
 - **Current conditions:** temperature, feels-like, wind and gusts, humidity, barometric pressure with a
   rising/steady/falling trend, air quality, UV index, sunrise and sunset.
-- **Forecast graph:** 7 days, hour by hour, in four panels on one time axis:
+- **Forecast graph:** up to 14 days (7 by default), hour by hour, in up to six panels on one time axis:
   - temperature, with daily highs and lows and weather icons
   - precipitation (rain, showers, snow) with low, mid and high cloud cover
   - wind speed, gusts and direction arrows
   - barometric pressure
+  - humidity, and UV index with its Low → Extreme bands (both optional)
 
   Tap the graph to read every value for that hour; scroll sideways to see the whole week.
 - **Radar map:** the last 2 hours of radar around the place, with play/pause, a time slider and a
@@ -24,6 +25,10 @@ last forecast it loaded.
   - Units for each measurement: temperature (°F/°C), wind (mph, km/h, m/s, knots), precipitation (in/mm)
     and pressure (inHg/hPa), with quick **US** and **Metric** presets.
   - Main screen: show, hide and reorder the Radar, Forecast graph and 7-day forecast sections.
+  - Forecast graph: time period (1, 2, 3, 5, 7, 10 or 14 days; periods over 7 days use Open-Meteo, since
+    NWS forecasts stop at 7 days), and show, hide and reorder the Temperature, Precipitation & clouds, Wind
+    and Pressure graphs, plus Humidity and UV index graphs (off by default). Extras (off by default): a
+    feels-like line on the Temperature graph, and a chance-of-precipitation row on the Precipitation graph.
   - Condition tiles: show, hide and reorder Wind, Humidity, Pressure, Air quality, UV index and Sunrise & sunset.
   - Settings are saved on the phone; "Reset layout to default" restores the original layout.
   - About: app version, where the current conditions come from for the place you're viewing (a nearby

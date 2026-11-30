@@ -95,6 +95,14 @@ export function setUnits(u) { write(K.units, normalizeUnits(u)); }
 
 // ---- Main-screen layout: order and visibility of sections and condition tiles ----
 export const SECTIONS = [['radar', 'Radar'], ['graph', 'Forecast graph'], ['daily', '7-day forecast']];
+// Third value: shown by default. New graphs start switched off.
+export const GRAPHS = [
+  ['temp', 'Temperature'], ['precip', 'Precipitation & clouds'], ['wind', 'Wind'], ['pressure', 'Pressure'],
+  ['humidity', 'Humidity', false], ['uv', 'UV index', false],
+];
+export const GRAPH_EXTRAS = [['feels', 'Feels like on the Temperature graph'], ['pop', 'Chance of precipitation on the Precipitation graph']];
+export const GRAPH_DAYS = [1, 2, 3, 5, 7, 10, 14];
+const DEFAULT_GRAPH_DAYS = 7;
 export const TILES = [['wind', 'Wind'], ['humidity', 'Humidity'], ['pressure', 'Pressure'], ['aqi', 'Air quality'], ['uv', 'UV index'], ['sun', 'Sunrise & sunset']];
 
 function normalizeList(list, known) {
@@ -103,19 +111,21 @@ function normalizeList(list, known) {
   for (const item of Array.isArray(list) ? list : []) {
     if (item && ids.includes(item.id) && !out.some((x) => x.id === item.id)) out.push({ id: item.id, visible: item.visible !== false });
   }
-  for (const id of ids) if (!out.some((x) => x.id === id)) out.push({ id, visible: true });
+  for (const [id, , shown] of known) if (!out.some((x) => x.id === id)) out.push({ id, visible: shown !== false });
   return out;
 }
-export function defaultLayout() {
-  return { sections: normalizeList([], SECTIONS), tiles: normalizeList([], TILES) };
+function normalizeLayout(l = {}) {
+  return {
+    sections: normalizeList(l.sections, SECTIONS),
+    tiles: normalizeList(l.tiles, TILES),
+    graphs: normalizeList(l.graphs, GRAPHS),
+    graphDays: GRAPH_DAYS.includes(l.graphDays) ? l.graphDays : DEFAULT_GRAPH_DAYS,
+    graphExtras: Object.fromEntries(GRAPH_EXTRAS.map(([id]) => [id, l.graphExtras?.[id] === true])),
+  };
 }
-export function getLayout() {
-  const l = read(K.layout, null) || {};
-  return { sections: normalizeList(l.sections, SECTIONS), tiles: normalizeList(l.tiles, TILES) };
-}
-export function setLayout(l) {
-  write(K.layout, { sections: normalizeList(l.sections, SECTIONS), tiles: normalizeList(l.tiles, TILES) });
-}
+export function defaultLayout() { return normalizeLayout(); }
+export function getLayout() { return normalizeLayout(read(K.layout, null) || {}); }
+export function setLayout(l) { write(K.layout, normalizeLayout(l)); }
 
 export function getSavedCurrentPlace() { return read(K.current, null); }
 
