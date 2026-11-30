@@ -50,6 +50,8 @@ export function buildModel(place, f, aq, nwsRes, now = Date.now()) {
     temp: h.temperature_2m,
     feels: h.apparent_temperature || null,
     humidity: h.relative_humidity_2m || null,
+    dew: h.dew_point_2m || null,
+    uv: h.uv_index || null,
     precip: h.precipitation,
     rain: h.rain,
     showers: h.showers,

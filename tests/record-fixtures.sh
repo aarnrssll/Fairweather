@@ -2,7 +2,7 @@
 # Re-record the API responses the smoke test replays. Needs network access to the weather services.
 set -euo pipefail
 cd "$(dirname "$0")/fixtures"
-H='hourly=temperature_2m,apparent_temperature,relative_humidity_2m,precipitation,rain,showers,snowfall,precipitation_probability,cloud_cover_low,cloud_cover_mid,cloud_cover_high,wind_speed_10m,wind_gusts_10m,wind_direction_10m,pressure_msl,weather_code,is_day'
+H='hourly=temperature_2m,apparent_temperature,relative_humidity_2m,dew_point_2m,uv_index,precipitation,rain,showers,snowfall,precipitation_probability,cloud_cover_low,cloud_cover_mid,cloud_cover_high,wind_speed_10m,wind_gusts_10m,wind_direction_10m,pressure_msl,weather_code,is_day'
 C='current=temperature_2m,apparent_temperature,relative_humidity_2m,weather_code,is_day,wind_speed_10m,wind_gusts_10m,wind_direction_10m,pressure_msl,precipitation'
 D='daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,precipitation_sum,snowfall_sum,sunrise,sunset,uv_index_max'
 OM="https://api.open-meteo.com/v1/forecast?timezone=auto&timeformat=unixtime&past_days=1&forecast_days=7&$C&$H&$D"

@@ -2,7 +2,7 @@
 // main-screen sections and current-condition tiles. Changes apply immediately.
 
 import { UNIT_OPTIONS, UNIT_PRESETS, escapeHtml } from './format.js';
-import { SECTIONS, TILES, GRAPHS, GRAPH_DAYS, defaultLayout } from './places.js';
+import { SECTIONS, TILES, GRAPHS, GRAPH_DAYS, GRAPH_EXTRAS, defaultLayout } from './places.js';
 import { ICON } from './icons.js';
 
 const UNIT_ROWS = [['temp', 'Temperature'], ['wind', 'Wind'], ['precip', 'Precipitation'], ['pressure', 'Pressure']];
@@ -15,6 +15,7 @@ export function createSettingsSheet({ getUnits, setUnits, getLayout, setLayout, 
   const tilesList = sheet.querySelector('#tiles-list');
   const graphsList = sheet.querySelector('#graphs-list');
   const daysGroup = sheet.querySelector('#graph-days');
+  const extrasList = sheet.querySelector('#graph-extras');
   const LISTS = { sections: [sectionsList, SECTIONS], tiles: [tilesList, TILES], graphs: [graphsList, GRAPHS] };
   const presets = sheet.querySelectorAll('[data-preset]');
   const aboutList = sheet.querySelector('#about');
@@ -42,6 +43,7 @@ export function createSettingsSheet({ getUnits, setUnits, getLayout, setLayout, 
     renderUnits();
     for (const [kind, [el, known]] of Object.entries(LISTS)) renderOrder(el, kind, known);
     renderDays();
+    renderExtras();
     renderAbout();
   }
 
@@ -149,6 +151,25 @@ export function createSettingsSheet({ getUnits, setUnits, getLayout, setLayout, 
     el.addEventListener('change', onOrderEvent);
     el.addEventListener('click', onOrderEvent);
   }
+
+  // ---- Graph extras (overlays on existing graphs) ----
+  function renderExtras() {
+    const ex = getLayout().graphExtras;
+    extrasList.innerHTML = GRAPH_EXTRAS.map(([id, label]) => `
+      <li class="row setting-row">
+        <label class="switch-label">
+          <input type="checkbox" role="switch" data-extra="${id}" ${ex[id] ? 'checked' : ''}>
+          <span class="switch" aria-hidden="true"></span>
+          <span class="row-title extra-title">${escapeHtml(label)}</span>
+        </label>
+      </li>`).join('');
+  }
+  extrasList.addEventListener('change', (e) => {
+    const id = e.target.dataset.extra;
+    if (!id) return;
+    const layout = getLayout();
+    setLayout({ ...layout, graphExtras: { ...layout.graphExtras, [id]: e.target.checked } });
+  });
 
   // ---- Graph time period ----
   function renderDays() {

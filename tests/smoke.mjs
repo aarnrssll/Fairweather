@@ -301,7 +301,7 @@ async function main() {
       for (let k = 0; k < 5; k++) await page.click('#tiles-list [data-id="sun"][data-move="-1"]').catch(() => {});
       check((await tileOrder()) === 'sun,wind,pressure,aqi,uv', `tiles can be hidden and reordered (${await tileOrder()})`);
       // ---- Settings: forecast graph order, visibility and time period ----
-      const graphTitles = () => page.$$eval('#graph .mg-title', (els) => els.map((e) => e.textContent.split(' (')[0].trim()).join(','));
+      const graphTitles = () => page.$$eval('#graph .mg-title', (els) => els.map((e) => e.firstChild.textContent.split(' (')[0].trim()).join(','));
       check((await graphTitles()) === 'Temperature,Precip,Wind,Pressure', 'default graph order');
       for (let k = 0; k < 3; k++) await page.click('#graphs-list [data-id="pressure"][data-move="-1"]');
       await page.click('#graphs-list label:has(input[data-id="wind"])');
@@ -326,6 +326,37 @@ async function main() {
       for (const id of ['pressure', 'temp', 'precip']) await page.click(`#graphs-list label:has(input[data-id="${id}"])`);
       check((await text(page, '#graph')).includes('All graphs are turned off'), 'turning off every graph explains how to get them back');
       for (const id of ['pressure', 'temp', 'precip']) await page.click(`#graphs-list label:has(input[data-id="${id}"])`);
+      // New graphs (off by default) and extras
+      check(!(await graphTitles()).includes('Humidity') && !(await graphTitles()).includes('UV'), 'humidity and UV graphs start switched off');
+      await page.click('#graphs-list label:has(input[data-id="humidity"])');
+      await page.click('#graphs-list label:has(input[data-id="uv"])');
+      check((await graphTitles()) === 'Pressure,Temperature,Precip,Humidity,UV index', `humidity and UV graphs can be turned on (${await graphTitles()})`);
+      check(await page.locator('#graph .mg-humidity').count() === 1 && await page.locator('#graph .mg-uv').count() === 1 && await page.locator('#graph .mg-uvband').count() >= 4,
+        'humidity line, UV line and UV category bands are drawn');
+      const roExtra = await page.evaluate(() => { window.__wx.state.graph.select(14); return document.querySelector('#graph .mg-readout').textContent.replace(/\s+/g, ' '); });
+      check(/Humidity\s?\d+%/.test(roExtra) && /Dew point\s?-?\d+°/.test(roExtra) && /UV\s?\d+ · \w+/.test(roExtra), `tapping shows humidity, dew point and UV (${roExtra.match(/Humidity.*$/)?.[0]})`);
+      check(await page.locator('#graph .mg-feels').count() === 0 && await page.locator('#graph .mg-pop').count() === 0, 'feels-like and chance-of-precipitation start switched off');
+      await page.click('#graph-extras label:has(input[data-extra="feels"])');
+      await page.click('#graph-extras label:has(input[data-extra="pop"])');
+      check(await page.locator('#graph .mg-feels').count() === 1 && (await text(page, '#graph')).includes('Feels like'), 'feels-like line appears on the Temperature graph, with a legend');
+      await page.click('#graph-days [data-days="7"]');
+      const popInfo = await page.evaluate(() => {
+        const m = window.__wx.state.view;
+        const start = m.daily[m.todayIdx].date;
+        const i0 = m.hourly.time.findIndex((t) => t >= start);
+        const expected = m.hourly.pop.slice(i0, i0 + window.__wx.state.graph.hours).filter((v) => v >= 5).length;
+        return {
+          rects: document.querySelectorAll('#graph .mg-pop').length, expected,
+          labels: [...document.querySelectorAll('#graph .mg-cloud-label')].map((e) => e.textContent),
+        };
+      });
+      check(popInfo.expected > 0 && popInfo.rects === popInfo.expected && popInfo.labels[0] === 'Chance',
+        `chance-of-precipitation row appears on the Precipitation graph (${popInfo.rects} of ${popInfo.expected} likely hours shaded; rows ${popInfo.labels.join('/')})`);
+      await page.click('#graph-days [data-days="3"]');
+      await page.click('#graph-extras label:has(input[data-extra="feels"])');
+      await page.click('#graph-extras label:has(input[data-extra="pop"])');
+      await page.click('#graphs-list label:has(input[data-id="humidity"])');
+      await page.click('#graphs-list label:has(input[data-id="uv"])');
       await shot(page, 'settings');
       await page.click('#settings-done');
       // Settings are remembered
@@ -361,7 +392,8 @@ async function main() {
     // 2. Non-US place
     console.log('Non-US place (Open-Meteo only)');
     {
-      const { page, errors, context } = await newPage(browser, { seed: { 'wx.last': { type: 'place', place: LONDON }, 'wx.units': 'metric' } });
+      const { page, errors, context } = await newPage(browser, { seed: { 'wx.last': { type: 'place', place: LONDON }, 'wx.units': 'metric',
+        'wx.layout': { graphs: [{ id: 'temp', visible: true }, { id: 'precip', visible: true }, { id: 'wind', visible: true }, { id: 'pressure', visible: true }] } } });
       await page.goto(BASE);
       await loaded(page);
       await page.waitForFunction(() => window.__wx.state.model);
@@ -369,7 +401,7 @@ async function main() {
       check((await text(page, '.graph-card')).includes('Temperature (°C)') && (await text(page, '.graph-card')).includes('Pressure (hPa)'), 'an older saved "metric" setting carries over');
       check((await about(page)).includes('Model estimate (Open-Meteo)'), 'current conditions from Open-Meteo (shown in About)');
       check(!(await text(page, '.foot')).includes('unavailable'), 'no "NWS unavailable" note outside the US');
-      check(await page.locator('.mg-title').count() === 4, 'graph still has 4 panels');
+      check(await page.locator('.mg-title').count() === 4, 'graph still has 4 panels (new graphs stay off for an older saved layout)');
       await page.waitForFunction(() => !document.querySelector('.radar-play')?.disabled);
       check((await text(page, '.leaflet-control-attribution')).includes('RainViewer'), 'radar uses RainViewer outside the US, with credit');
       check(errors.length === 0, 'no page errors');

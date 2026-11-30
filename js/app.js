@@ -212,6 +212,7 @@ function drawGraph() {
   state.graph = renderMeteogram(el, forNow(state.model), state.units, {
     panels: state.layout.graphs.filter((x) => x.visible).map((x) => x.id),
     days: state.layout.graphDays,
+    extras: state.layout.graphExtras,
   });
   if (prevScroll != null) el.querySelector('.mg-scroll').scrollLeft = prevScroll;
 }
