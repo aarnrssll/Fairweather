@@ -199,7 +199,7 @@ export function createLocationsSheet({ onSelect, onFavoritesChanged, getUnits, g
     // Saved forecasts first (works with no connection), then live values when available.
     for (const p of list) {
       const saved = places.getCachedWeather(p);
-      if (saved?.version !== 1) continue;
+      if (!saved) continue;
       try {
         const c = forNow(saved).current;
         temps.set(places.placeId(p), { temp: c.tempC, kind: c.kind, isDay: c.isDay, moon: moonFor(Date.now(), saved, p.lat) });

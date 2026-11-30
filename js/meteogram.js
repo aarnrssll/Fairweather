@@ -171,9 +171,9 @@ export function renderMeteogram(root, model, units, { now = Date.now(), panels: 
   const wind = idx.map((i) => convWind(H.wind[i], units));
   const gust = idx.map((i) => convWind(H.gust[i], units));
   const press = idx.map((i) => convPressure(H.pressure[i], units));
-  const feels = idx.map((i) => convTemp(H.feels?.[i], units));
-  const hum = idx.map((i) => H.humidity?.[i] ?? null);
-  const uvv = idx.map((i) => H.uv?.[i] ?? null);
+  const feels = idx.map((i) => convTemp(H.feels[i], units));
+  const hum = idx.map((i) => H.humidity[i]);
+  const uvv = idx.map((i) => H.uv[i]);
   const valid = (a) => a.filter((v) => v != null && !Number.isNaN(v));
 
   // Scales
@@ -460,15 +460,15 @@ export function renderMeteogram(root, model, units, { now = Date.now(), panels: 
     const item = (label, value) => `<span><em>${label}</em>${value}</span>`;
     const groups = {
       temp: () => item('Temp', fmtTemp(H.temp[i], units))
-        + (extras.feels && H.feels?.[i] != null ? item('Feels like', fmtTemp(H.feels[i], units)) : ''),
+        + (extras.feels && H.feels[i] != null ? item('Feels like', fmtTemp(H.feels[i], units)) : ''),
       precip: () => item('Precip', `${fmtPrecip(total, units)}${extras.pop && H.pop[i] != null ? ` · ${H.pop[i]}%` : ''}`)
         + (snowCm > 0 ? item('Snow', fmtSnow(snowCm, units)) : '')
         + item('Cloud', `L ${H.cloudLow[i] ?? '–'} · M ${H.cloudMid[i] ?? '–'} · H ${H.cloudHigh[i] ?? '–'}%`),
       wind: () => item('Wind', `${fmtWind(H.wind[i], units)} ${compass(H.windDir[i])}`) + item('Gusts', fmtWind(H.gust[i], units)),
       pressure: () => item('Pressure', fmtPressure(H.pressure[i], units)),
-      humidity: () => (H.humidity?.[i] != null ? item('Humidity', `${Math.round(H.humidity[i])}%`) : '')
-        + (H.dew?.[i] != null ? item('Dew point', fmtTemp(H.dew[i], units)) : ''),
-      uv: () => (H.uv?.[i] != null ? item('UV', `${Math.round(H.uv[i])} · ${uvCategory(H.uv[i])}`) : ''),
+      humidity: () => (H.humidity[i] != null ? item('Humidity', `${Math.round(H.humidity[i])}%`) : '')
+        + (H.dew[i] != null ? item('Dew point', fmtTemp(H.dew[i], units)) : ''),
+      uv: () => (H.uv[i] != null ? item('UV', `${Math.round(H.uv[i])} · ${uvCategory(H.uv[i])}`) : ''),
     };
     readout.innerHTML = `
       <div class="ro-time"><strong>${isNow ? 'Now' : `${fmtWeekday(t, tz)} ${fmtHour(t, tz)}`}</strong></div>

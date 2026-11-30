@@ -96,7 +96,7 @@ function select(sel, { refresh = true } = {}) {
   state.error = null;
   state.offline = false;
   const cached = places.getCachedWeather(sel.place);
-  state.model = cached && cached.version === 1 ? cached : null;
+  state.model = cached || null;
   render();
   if (refresh) load();
 }
@@ -144,7 +144,7 @@ async function saveOthers() {
     for (const { place } of pagerList()) {
       if (places.placeId(place) === selId) continue;
       const saved = places.getCachedWeather(place);
-      if (saved && saved.version === 1 && Date.now() - saved.fetchedAt < SAVE_FRESH_MS && forecastDays(saved) >= state.layout.graphDays) continue;
+      if (saved && Date.now() - saved.fetchedAt < SAVE_FRESH_MS && forecastDays(saved) >= state.layout.graphDays) continue;
       try {
         const model = await loadWeather(place, { days: state.layout.graphDays });
         if (place.isCurrent && place.name) model.place.name = place.name;

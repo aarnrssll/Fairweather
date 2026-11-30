@@ -421,17 +421,15 @@ async function main() {
     // 2. Non-US place
     console.log('Non-US place (Open-Meteo only)');
     {
-      const { page, errors, context } = await newPage(browser, { seed: { 'wx.last': { type: 'place', place: LONDON }, 'wx.units': { temp: 'C', wind: 'kmh', precip: 'mm', pressure: 'hPa' },
-        'wx.layout': { tiles: [{ id: 'moon', visible: true }, { id: 'wind', visible: true }], graphs: [{ id: 'temp', visible: true }, { id: 'precip', visible: true }, { id: 'wind', visible: true }, { id: 'pressure', visible: true }] } } });
+      const { page, errors, context } = await newPage(browser, { seed: { 'wx.last': { type: 'place', place: LONDON }, 'wx.units': { temp: 'C', wind: 'kmh', precip: 'mm', pressure: 'hPa' } } });
       await page.goto(BASE);
       await loaded(page);
       await page.waitForFunction(() => window.__wx.state.model);
       check((await text(page, '.loc-name')) === 'London, United Kingdom', 'header shows "London, United Kingdom"');
       check((await text(page, '.graph-card')).includes('Temperature (°C)') && (await text(page, '.graph-card')).includes('Pressure (hPa)'), 'saved Metric units are used');
-      check(await page.locator('[data-tile="moon"]').count() === 0 && await page.locator('[data-tile="wind"]').count() === 1, 'a saved tile that no longer exists is ignored');
       check((await about(page)).includes('Model estimate (Open-Meteo)'), 'current conditions from Open-Meteo (shown in About)');
       check(!(await text(page, '.foot')).includes('unavailable'), 'no "NWS unavailable" note outside the US');
-      check(await page.locator('.mg-title').count() === 4, 'graph still has 4 panels (new graphs stay off for an older saved layout)');
+      check(await page.locator('.mg-title').count() === 4, 'graph still has 4 panels');
       await page.waitForFunction(() => !document.querySelector('.radar-play')?.disabled);
       check((await text(page, '.leaflet-control-attribution')).includes('RainViewer'), 'radar uses RainViewer outside the US, with credit');
       check(errors.length === 0, 'no page errors');

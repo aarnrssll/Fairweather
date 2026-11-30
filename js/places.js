@@ -1,7 +1,7 @@
 // Current location, favorites, last viewed place, cached weather — all stored on the phone.
 
 import { US_STATES } from './sources/openmeteo.js';
-import { normalizeUnits } from './format.js';
+import { UNIT_PRESETS } from './format.js';
 import { fetchJson } from './sources/openmeteo.js';
 import { getPoint } from './sources/nws.js';
 
@@ -44,8 +44,7 @@ export function placeSubtitle(p) {
 
 // ---- Favorites ----
 export function getFavorites() {
-  const list = read(K.favorites, []);
-  return Array.isArray(list) ? list.filter((p) => p && typeof p.lat === 'number') : [];
+  return read(K.favorites, []);
 }
 function saveFavorites(list) { write(K.favorites, list); }
 export function isFavorite(p) {
@@ -90,14 +89,11 @@ export function setLast(sel) {
   write(K.last, sel.type === 'current' ? { type: 'current' } : { type: 'place', place: pickPlace(sel.place) });
 }
 
-export function getTheme() {
-  const t = read('wx.theme', 'auto');
-  return ['auto', 'light', 'dark'].includes(t) ? t : 'auto';
-}
+export function getTheme() { return read('wx.theme', 'auto'); }
 export function setTheme(t) { write('wx.theme', t); }
 
-export function getUnits() { return normalizeUnits(read(K.units, null)); }
-export function setUnits(u) { write(K.units, normalizeUnits(u)); }
+export function getUnits() { return read(K.units, null) || { ...UNIT_PRESETS.us }; }
+export function setUnits(u) { write(K.units, u); }
 
 // ---- Main-screen layout: order and visibility of sections and condition tiles ----
 export const SECTIONS = [['radar', 'Radar'], ['graph', 'Forecast graph'], ['daily', '7-day forecast']];
@@ -111,27 +107,18 @@ export const GRAPH_DAYS = [1, 2, 3, 5, 7, 10, 14];
 const DEFAULT_GRAPH_DAYS = 7;
 export const TILES = [['wind', 'Wind'], ['humidity', 'Humidity'], ['pressure', 'Pressure'], ['aqi', 'Air quality'], ['uv', 'UV index'], ['sun', 'Sunrise & sunset']];
 
-function normalizeList(list, known) {
-  const ids = known.map(([id]) => id);
-  const out = [];
-  for (const item of Array.isArray(list) ? list : []) {
-    if (item && ids.includes(item.id) && !out.some((x) => x.id === item.id)) out.push({ id: item.id, visible: item.visible !== false });
-  }
-  for (const [id, , shown] of known) if (!out.some((x) => x.id === id)) out.push({ id, visible: shown !== false });
-  return out;
-}
-function normalizeLayout(l = {}) {
+const defaults = (known) => known.map(([id, , shown]) => ({ id, visible: shown !== false }));
+export function defaultLayout() {
   return {
-    sections: normalizeList(l.sections, SECTIONS),
-    tiles: normalizeList(l.tiles, TILES),
-    graphs: normalizeList(l.graphs, GRAPHS),
-    graphDays: GRAPH_DAYS.includes(l.graphDays) ? l.graphDays : DEFAULT_GRAPH_DAYS,
-    graphExtras: Object.fromEntries(GRAPH_EXTRAS.map(([id]) => [id, l.graphExtras?.[id] === true])),
+    sections: defaults(SECTIONS),
+    tiles: defaults(TILES),
+    graphs: defaults(GRAPHS),
+    graphDays: DEFAULT_GRAPH_DAYS,
+    graphExtras: Object.fromEntries(GRAPH_EXTRAS.map(([id]) => [id, false])),
   };
 }
-export function defaultLayout() { return normalizeLayout(); }
-export function getLayout() { return normalizeLayout(read(K.layout, null) || {}); }
-export function setLayout(l) { write(K.layout, normalizeLayout(l)); }
+export function getLayout() { return read(K.layout, null) || defaultLayout(); }
+export function setLayout(l) { write(K.layout, l); }
 
 export function getSavedCurrentPlace() { return read(K.current, null); }
 
