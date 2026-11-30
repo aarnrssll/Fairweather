@@ -1,0 +1,124 @@
+// Open-Meteo: forecast, air quality, geocoding. Free for non-commercial use, no key.
+// Data © Open-Meteo.com, CC BY 4.0.
+// Everything is requested in metric with Unix timestamps; the app converts for display.
+
+const FORECAST = 'https://api.open-meteo.com/v1/forecast';
+const AIR = 'https://air-quality-api.open-meteo.com/v1/air-quality';
+const GEO = 'https://geocoding-api.open-meteo.com/v1/search';
+
+export const HOURLY_VARS = [
+  'temperature_2m', 'precipitation', 'rain', 'showers', 'snowfall', 'precipitation_probability',
+  'cloud_cover_low', 'cloud_cover_mid', 'cloud_cover_high',
+  'wind_speed_10m', 'wind_gusts_10m', 'wind_direction_10m', 'pressure_msl', 'weather_code', 'is_day',
+];
+const CURRENT_VARS = [
+  'temperature_2m', 'apparent_temperature', 'relative_humidity_2m', 'weather_code', 'is_day',
+  'wind_speed_10m', 'wind_gusts_10m', 'wind_direction_10m', 'pressure_msl', 'precipitation',
+];
+const DAILY_VARS = [
+  'weather_code', 'temperature_2m_max', 'temperature_2m_min', 'precipitation_probability_max',
+  'precipitation_sum', 'snowfall_sum', 'sunrise', 'sunset', 'uv_index_max',
+];
+
+export async function fetchJson(url, { timeout = 10000, headers } = {}) {
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), timeout);
+  try {
+    const res = await fetch(url, { signal: ctrl.signal, headers });
+    if (!res.ok) {
+      const err = new Error(`HTTP ${res.status} for ${new URL(url).host}`);
+      err.status = res.status;
+      throw err;
+    }
+    return await res.json();
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+export function forecastUrl(place) {
+  const p = new URLSearchParams({
+    latitude: place.lat.toFixed(4),
+    longitude: place.lon.toFixed(4),
+    timezone: 'auto',
+    timeformat: 'unixtime',
+    past_days: '1',
+    forecast_days: '7',
+    current: CURRENT_VARS.join(','),
+    hourly: HOURLY_VARS.join(','),
+    daily: DAILY_VARS.join(','),
+  });
+  if (place.elevation != null) p.set('elevation', String(Math.round(place.elevation)));
+  return `${FORECAST}?${p}`;
+}
+
+export async function getForecast(place) {
+  return fetchJson(forecastUrl(place));
+}
+
+export async function getAirQuality(place) {
+  const p = new URLSearchParams({
+    latitude: place.lat.toFixed(4),
+    longitude: place.lon.toFixed(4),
+    current: 'us_aqi,pm2_5',
+    timezone: 'auto',
+  });
+  return fetchJson(`${AIR}?${p}`, { timeout: 8000 });
+}
+
+/** Current temperature and code for several places in one request (for the favorites list). */
+export async function getCurrentMany(places) {
+  if (!places.length) return [];
+  const p = new URLSearchParams({
+    latitude: places.map((x) => x.lat.toFixed(4)).join(','),
+    longitude: places.map((x) => x.lon.toFixed(4)).join(','),
+    current: 'temperature_2m,weather_code,is_day',
+    timezone: 'auto',
+  });
+  const data = await fetchJson(`${FORECAST}?${p}`, { timeout: 8000 });
+  return Array.isArray(data) ? data : [data];
+}
+
+/** Search places by name, "City, ST" or postal code. */
+export async function searchPlaces(query) {
+  const q = query.trim();
+  if (q.length < 2) return [];
+  // The API matches on the name only; keep a trailing ", State" to rank results.
+  const [name, ...rest] = q.split(',');
+  const hint = rest.join(',').trim().toLowerCase();
+  const p = new URLSearchParams({ name: name.trim(), count: '15', language: 'en', format: 'json' });
+  const data = await fetchJson(`${GEO}?${p}`, { timeout: 8000 });
+  let results = (data.results || []).map((r) => ({
+    name: r.name,
+    admin1: r.admin1 || '',
+    country: r.country || '',
+    countryCode: r.country_code || '',
+    lat: r.latitude,
+    lon: r.longitude,
+    elevation: r.elevation ?? null,
+    timezone: r.timezone || null,
+  }));
+  if (hint) {
+    const score = (r) => {
+      const a = r.admin1.toLowerCase();
+      const abbr = US_STATES[r.admin1] ? US_STATES[r.admin1].toLowerCase() : '';
+      const c = r.country.toLowerCase();
+      const cc = r.countryCode.toLowerCase();
+      return (a.startsWith(hint) || abbr === hint || c.startsWith(hint) || cc === hint) ? 0 : 1;
+    };
+    results = results.map((r, i) => [score(r), i, r]).sort((x, y) => x[0] - y[0] || x[1] - y[1]).map((x) => x[2]);
+  }
+  return results.slice(0, 10);
+}
+
+export const US_STATES = {
+  Alabama: 'AL', Alaska: 'AK', Arizona: 'AZ', Arkansas: 'AR', California: 'CA', Colorado: 'CO', Connecticut: 'CT',
+  Delaware: 'DE', 'District of Columbia': 'DC', Florida: 'FL', Georgia: 'GA', Hawaii: 'HI', Idaho: 'ID', Illinois: 'IL',
+  Indiana: 'IN', Iowa: 'IA', Kansas: 'KS', Kentucky: 'KY', Louisiana: 'LA', Maine: 'ME', Maryland: 'MD',
+  Massachusetts: 'MA', Michigan: 'MI', Minnesota: 'MN', Mississippi: 'MS', Missouri: 'MO', Montana: 'MT',
+  Nebraska: 'NE', Nevada: 'NV', 'New Hampshire': 'NH', 'New Jersey': 'NJ', 'New Mexico': 'NM', 'New York': 'NY',
+  'North Carolina': 'NC', 'North Dakota': 'ND', Ohio: 'OH', Oklahoma: 'OK', Oregon: 'OR', Pennsylvania: 'PA',
+  'Rhode Island': 'RI', 'South Carolina': 'SC', 'South Dakota': 'SD', Tennessee: 'TN', Texas: 'TX', Utah: 'UT',
+  Vermont: 'VT', Virginia: 'VA', Washington: 'WA', 'West Virginia': 'WV', Wisconsin: 'WI', Wyoming: 'WY',
+  'Puerto Rico': 'PR',
+};

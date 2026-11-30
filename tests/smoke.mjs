@@ -1,0 +1,388 @@
+// End-to-end smoke test. Serves the app locally, emulates an iPhone, and replays recorded
+// API responses from tests/fixtures (no network needed).
+//   node tests/smoke.mjs            run all checks
+//   SHOTS=dir node tests/smoke.mjs  also save screenshots to dir
+
+import { createRequire } from 'node:module';
+import { spawn } from 'node:child_process';
+import { readFileSync, mkdirSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import path from 'node:path';
+
+const require = createRequire(import.meta.url);
+const { chromium, devices } = require('playwright');
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const FIX = path.join(ROOT, 'tests', 'fixtures');
+const PORT = 8765;
+const BASE = `http://localhost:${PORT}/`;
+const SHOTS = process.env.SHOTS;
+if (SHOTS) mkdirSync(SHOTS, { recursive: true });
+
+const fx = (name) => JSON.parse(readFileSync(path.join(FIX, name), 'utf8'));
+const omUS = fx('om-forecast-us.json');
+const NOW = (omUS.current.time + 10 * 60) * 1000; // a few minutes after the US recording
+
+const GEORGETOWN = { name: 'Georgetown', admin1: 'Colorado', country: 'United States', countryCode: 'US', lat: 39.7061, lon: -105.6975, elevation: 2597 };
+const LONDON = { name: 'London', admin1: 'England', country: 'United Kingdom', countryCode: 'GB', lat: 51.5074, lon: -0.1278, elevation: 25 };
+
+const ALERT = {
+  features: [{
+    properties: {
+      id: 'test-alert', event: 'Winter Storm Warning', headline: 'Winter Storm Warning issued for the Front Range mountains',
+      severity: 'Severe', description: 'Heavy snow expected. Total snow accumulations of 8 to 14 inches.',
+      instruction: 'If you must travel, keep an extra flashlight, food, and water in your vehicle.',
+      ends: new Date(NOW + 30 * 3600e3).toISOString(), senderName: 'NWS Boulder CO',
+    },
+  }],
+};
+
+let failures = 0;
+let passes = 0;
+function check(cond, msg) {
+  if (cond) { passes++; console.log(`  ✓ ${msg}`); } else { failures++; console.log(`  ✗ ${msg}`); }
+}
+
+// ---------- Network replay ----------
+async function routes(context, opt = {}) {
+  const json = (route, body, status = 200) => route.fulfill({
+    status, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify(body),
+  });
+  const gate = (route) => {
+    if (opt.offline?.value) { route.abort('internetdisconnected'); return true; }
+    return false;
+  };
+  await context.route(/api\.open-meteo\.com\/v1\/forecast/, (route) => {
+    if (gate(route)) return;
+    const u = new URL(route.request().url());
+    const lats = u.searchParams.get('latitude').split(',').map(Number);
+    if (!u.searchParams.get('hourly')) {
+      // favorites list: current conditions for several places
+      const arr = lats.map((lat) => ({ current: (lat > 45 ? fx('om-forecast-uk.json') : omUS).current }));
+      return json(route, lats.length === 1 ? arr[0] : arr);
+    }
+    return json(route, lats[0] > 45 ? fx('om-forecast-uk.json') : omUS);
+  });
+  await context.route(/air-quality-api\.open-meteo\.com/, (route) => {
+    if (gate(route)) return;
+    const lat = Number(new URL(route.request().url()).searchParams.get('latitude'));
+    return json(route, fx(lat > 45 ? 'om-air-uk.json' : 'om-air-us.json'));
+  });
+  await context.route(/geocoding-api\.open-meteo\.com/, (route) => gate(route) || json(route, fx('geo-georgetown.json')));
+  await context.route(/api\.bigdatacloud\.net/, (route) => gate(route) || json(route, fx('bdc-london.json')));
+  await context.route(/api\.weather\.gov/, (route) => {
+    if (gate(route)) return;
+    if (opt.nwsDown) return json(route, { title: 'Unexpected Problem' }, 500);
+    const u = new URL(route.request().url());
+    const p = u.pathname;
+    if (p.startsWith('/points/')) {
+      const lat = Number(p.split('/')[2].split(',')[0]);
+      return lat > 45 ? json(route, { title: 'Data Unavailable For Requested Point' }, 404) : json(route, fx('nws-points.json'));
+    }
+    if (p.endsWith('/forecast')) return json(route, fx('nws-forecast.json'));
+    if (p.endsWith('/stations')) {
+      const st = fx('nws-stations.json');
+      if (opt.nearStation) st.features[0].geometry.coordinates = [-105.70, 39.72];
+      return json(route, st);
+    }
+    if (p.endsWith('/observations/latest')) {
+      const o = fx('nws-observation.json');
+      o.properties.timestamp = new Date(NOW - 20 * 60e3).toISOString();
+      return json(route, o);
+    }
+    if (p.startsWith('/alerts/active')) return json(route, opt.alert ? ALERT : { features: [] });
+    return json(route, { title: 'not mocked' }, 404);
+  });
+}
+
+async function newPage(browser, { seed, geo, colorScheme = 'light', sw = false, ...opt } = {}) {
+  const context = await browser.newContext({
+    ...devices['iPhone 13'],
+    colorScheme,
+    serviceWorkers: sw ? 'allow' : 'block',
+  });
+  await context.clock.install({ time: NOW });
+  await routes(context, opt);
+  // Geolocation: 'ok' returns Georgetown, 'denied' fails like a user who said no.
+  await context.addInitScript(({ geo, lat, lon }) => {
+    if (!geo) return;
+    const fake = {
+      getCurrentPosition(ok, err) {
+        setTimeout(() => {
+          if (geo === 'denied') err({ code: 1, message: 'User denied Geolocation' });
+          else ok({ coords: { latitude: lat, longitude: lon, altitude: null, accuracy: 30 }, timestamp: Date.now() });
+        }, 20);
+      },
+      watchPosition() { return 0; }, clearWatch() {},
+    };
+    Object.defineProperty(navigator, 'geolocation', { value: fake, configurable: true });
+  }, { geo, lat: GEORGETOWN.lat, lon: GEORGETOWN.lon });
+  if (seed) {
+    await context.addInitScript((s) => {
+      if (sessionStorage.getItem('seeded')) return;
+      sessionStorage.setItem('seeded', '1');
+      for (const [k, v] of Object.entries(s)) localStorage.setItem(k, JSON.stringify(v));
+    }, seed);
+  }
+  const page = await context.newPage();
+  const errors = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  page.on('console', (m) => {
+    // Mocked 404/500 responses make the browser log "Failed to load resource"; that's expected.
+    if (m.type() === 'error' && !/Failed to load resource/.test(m.text())) errors.push(m.text());
+  });
+  return { context, page, errors };
+}
+
+const shot = async (page, name) => { if (SHOTS) await page.screenshot({ path: path.join(SHOTS, `${name}.png`), fullPage: true }); };
+const text = (page, sel) => page.locator(sel).first().innerText();
+const loaded = (page) => page.waitForSelector('.now-temp', { timeout: 10000 });
+
+async function main() {
+  const server = spawn('python3', ['-m', 'http.server', String(PORT), '--bind', '127.0.0.1'], { cwd: ROOT, stdio: 'ignore' });
+  await new Promise((r) => setTimeout(r, 700));
+  const browser = await chromium.launch();
+  try {
+    // 1. US place: NWS + Open-Meteo, alert, nearby fresh station
+    console.log('US place (NWS + Open-Meteo)');
+    {
+      const { page, errors, context } = await newPage(browser, { seed: { 'wx.last': { type: 'place', place: GEORGETOWN } }, alert: true, nearStation: true });
+      await page.goto(BASE);
+      await loaded(page);
+      await page.waitForFunction(() => window.__wx.state.model?.nwsStatus === 'ok');
+      check((await text(page, '.loc-name')) === 'Georgetown, CO', 'header shows "Georgetown, CO"');
+      check((await text(page, '.alert')).includes('Winter Storm Warning'), 'alert banner shown');
+      await page.click('.alert');
+      check((await text(page, '#alert-dialog')).includes('What to do'), 'alert details open with instructions');
+      await page.click('.dlg-close');
+      check((await text(page, '.now-source')).includes('Observed at Granby'), 'current conditions come from the NWS station');
+      check((await text(page, '.now-text')) === 'Light Snow', 'condition text from NWS observation');
+      check(await page.locator('.mg-title').count() === 4, 'graph has 4 panels');
+      check((await text(page, '.graph-card')).includes('Pressure (inHg)'), 'pressure panel in inHg');
+      for (const cls of ['mg-rain', 'mg-showers', 'mg-snow', 'mg-star', 'mg-cloud', 'mg-arrow', 'mg-press', 'mg-temp-fill', 'mg-day', 'mg-now']) {
+        check(await page.locator(`.mg-plot .${cls}`).count() > 0, `graph draws .${cls}`);
+      }
+      check(await page.locator('.mg-plot .wx-icon, .mg-plot g[transform*="scale"]').count() > 10, 'graph draws weather icons');
+      const scroll = await page.evaluate(() => {
+        const s = document.querySelector('.mg-scroll');
+        const before = s.scrollLeft;
+        s.scrollLeft = before + 300;
+        return { wide: s.scrollWidth > s.clientWidth * 2, moved: s.scrollLeft > before };
+      });
+      check(scroll.wide && scroll.moved, 'graph scrolls sideways');
+      // Tap 30 hours into the window and compare the readout with the data
+      const exp = await page.evaluate(() => {
+        const { state } = window.__wx;
+        const g = state.graph;
+        const m = state.model;
+        const start = m.daily[m.todayIdx].date;
+        const i0 = m.hourly.time.findIndex((t) => t >= start);
+        const plot = document.querySelector('.mg-plot').getBoundingClientRect();
+        const scr = document.querySelector('.mg-scroll');
+        scr.scrollLeft = g.pxPerHour * 30 - 100;
+        return { i: i0 + 30, xOff: g.pxPerHour * 30, tempC: m.hourly.temp[i0 + 30], pressure: m.hourly.pressure[i0 + 30] };
+      });
+      await page.locator('.graph-card').scrollIntoViewIfNeeded();
+      await page.evaluate((x) => { document.querySelector('.mg-scroll').scrollLeft = x - 100; }, exp.xOff);
+      const box = await page.locator('.mg-plot').boundingBox();
+      await page.mouse.click(box.x + exp.xOff, box.y + 120);
+      await page.waitForTimeout(100);
+      const ro = await text(page, '.mg-readout');
+      const expTemp = `${Math.round(exp.tempC * 9 / 5 + 32)}°`;
+      const expP = `${(exp.pressure * 0.0295299830714).toFixed(2)} inHg`;
+      check(ro.includes(expTemp) && ro.includes(expP), `tapping the graph shows that hour's values (${expTemp}, ${expP})${ro.includes(expTemp) && ro.includes(expP) ? '' : ` — got: ${ro.replace(/\s+/g, ' ')}`}`);
+      await page.click('.day-row >> nth=0');
+      check((await text(page, '.day-details >> nth=0')).includes('National Weather Service'), 'day details use NWS forecast text');
+      check((await text(page, '.foot')).includes('National Weather Service'), 'footer credits NWS and Open-Meteo');
+      await shot(page, 'us-light');
+      // Units toggle
+      await page.click('#units-btn');
+      check((await text(page, '.graph-card')).includes('Pressure (hPa)'), 'units toggle switches pressure to hPa');
+      check((await text(page, '.now-temp')).match(/^-?\d+°$/) && (await text(page, '#units-btn')) === '°C', 'units toggle switches to °C');
+      check((await text(page, '.mg-readout')).includes('hPa'), 'graph readout follows units');
+      await page.click('#units-btn');
+      check(errors.length === 0, `no page errors${errors.length ? `: ${errors.join(' | ')}` : ''}`);
+      await context.close();
+    }
+
+    // 1b. US place with only a distant, old station → Open-Meteo current conditions
+    console.log('US place, no nearby station');
+    {
+      const { page, errors, context } = await newPage(browser, { seed: { 'wx.last': { type: 'place', place: GEORGETOWN } } });
+      await page.goto(BASE);
+      await loaded(page);
+      await page.waitForFunction(() => window.__wx.state.model?.nwsStatus);
+      check((await text(page, '.now-source')).includes('Open-Meteo'), 'falls back to Open-Meteo for current conditions');
+      check(await page.locator('.alert').count() === 0, 'no alert banner when there are no alerts');
+      check(errors.length === 0, 'no page errors');
+      await context.close();
+    }
+
+    // 2. Non-US place
+    console.log('Non-US place (Open-Meteo only)');
+    {
+      const { page, errors, context } = await newPage(browser, { seed: { 'wx.last': { type: 'place', place: LONDON } } });
+      await page.goto(BASE);
+      await loaded(page);
+      await page.waitForFunction(() => window.__wx.state.model);
+      check((await text(page, '.loc-name')) === 'London, United Kingdom', 'header shows "London, United Kingdom"');
+      check((await text(page, '.now-source')).includes('Open-Meteo'), 'current conditions from Open-Meteo');
+      check(!(await text(page, '.foot')).includes('National Weather Service'), 'no NWS credit outside the US');
+      check(!(await text(page, '.foot')).includes('unavailable'), 'no "NWS unavailable" note outside the US');
+      check(await page.locator('.mg-title').count() === 4, 'graph still has 4 panels');
+      check(errors.length === 0, 'no page errors');
+      await context.close();
+    }
+
+    // 3. NWS down
+    console.log('NWS unavailable');
+    {
+      const { page, errors, context } = await newPage(browser, { seed: { 'wx.last': { type: 'place', place: GEORGETOWN } }, nwsDown: true });
+      await page.goto(BASE);
+      await loaded(page);
+      await page.waitForFunction(() => window.__wx.state.model);
+      check((await text(page, '.foot')).includes('NWS unavailable'), 'shows "NWS unavailable" note');
+      check((await text(page, '.now-source')).includes('Open-Meteo'), 'still shows Open-Meteo data');
+      check(errors.length === 0, 'no page errors');
+      await context.close();
+    }
+
+    // 4. Locations: current location (granted), search, favorites, swipe, reopen
+    console.log('Locations');
+    {
+      const { page, errors, context } = await newPage(browser, { geo: 'ok' });
+      await page.goto(BASE);
+      await page.waitForSelector('#welcome-locate');
+      await shot(page, 'welcome');
+      await page.click('#welcome-locate');
+      await loaded(page);
+      check((await text(page, '.loc-name')) === 'Georgetown, CO', 'current location named from NWS (Georgetown, CO)');
+      check(await page.locator('#fav-btn').isHidden(), 'no star for current location');
+
+      await page.click('#loc-btn');
+      await page.waitForSelector('.sheet.is-open');
+      await page.fill('#search-input', 'Georgetown');
+      await page.waitForSelector('#search-results .row');
+      const subs = await page.locator('#search-results .row-sub').allInnerTexts();
+      check(subs.length >= 5 && new Set(subs).size === subs.length, `search lists same-name towns with distinct regions (${subs.slice(0, 3).join(' / ')} …)`);
+      await page.click('#search-results .row >> nth=1 >> .star-btn');
+      await page.click('#search-results .row >> nth=2 >> .star-btn');
+      await page.click('#search-results .row >> nth=3 >> .star-btn');
+      const favNames = async () => page.locator('#fav-list .row-sub').allInnerTexts();
+      const f1 = await favNames();
+      check(f1.length === 3, `three favorites added (${f1.join(' / ')})`);
+      await page.waitForSelector('#fav-list .row-temp');
+      check(await page.locator('#fav-list .row-temp').count() === 3, 'favorites show current temperatures');
+      await page.click('#fav-edit');
+      await page.click('#fav-list li >> nth=0 >> [data-act="down"]');
+      const f2 = await favNames();
+      check(f2[0] === f1[1] && f2[1] === f1[0], 'reorder moves a favorite down');
+      await page.click('#fav-list li >> nth=2 >> [data-act="remove"]');
+      const f3 = await favNames();
+      check(f3.length === 2 && !f3.includes(f1[2]), 'remove deletes a favorite');
+      await page.click('#fav-edit');
+      await shot(page, 'locations-sheet');
+      await page.click('#fav-list li >> nth=0 >> .row-main');
+      await page.waitForSelector('.sheet', { state: 'hidden' });
+      await page.waitForFunction(() => window.__wx.state.model?.place?.admin1 && !window.__wx.state.loading);
+      const picked = await text(page, '.loc-name');
+      check(picked.startsWith('Georgetown, ') && picked !== 'Georgetown, CO', `tapping a favorite opens it (${picked})`);
+      check(await page.locator('#fav-btn.is-on').count() === 1, 'star is filled for a favorite');
+      check(await page.locator('#pager .dot').count() === 3, 'pager shows current location + 2 favorites');
+
+      // Swipe left with a synthetic touch gesture
+      const before = await text(page, '.loc-name');
+      await page.evaluate(() => {
+        const el = document.querySelector('.now');
+        const mk = (x) => new Touch({ identifier: 1, target: el, clientX: x, clientY: 300 });
+        el.dispatchEvent(new TouchEvent('touchstart', { touches: [mk(300)], bubbles: true }));
+        el.dispatchEvent(new TouchEvent('touchmove', { touches: [mk(150)], bubbles: true }));
+        el.dispatchEvent(new TouchEvent('touchend', { touches: [], changedTouches: [mk(150)], bubbles: true }));
+      });
+      await page.waitForTimeout(200);
+      const after = await text(page, '.loc-name');
+      check(after !== before, `swiping moves to the next place (${before} → ${after})`);
+      // Swipe inside the graph scrolls the graph instead of switching place
+      await page.evaluate(() => {
+        const el = document.querySelector('.mg-scroll');
+        const mk = (x) => new Touch({ identifier: 2, target: el, clientX: x, clientY: 300 });
+        el.dispatchEvent(new TouchEvent('touchstart', { touches: [mk(300)], bubbles: true }));
+        el.dispatchEvent(new TouchEvent('touchmove', { touches: [mk(100)], bubbles: true }));
+        el.dispatchEvent(new TouchEvent('touchend', { touches: [], changedTouches: [mk(100)], bubbles: true }));
+      });
+      await page.waitForTimeout(200);
+      check((await text(page, '.loc-name')) === after, 'swiping inside the graph doesn’t switch places');
+
+      await page.reload();
+      await loaded(page);
+      check((await text(page, '.loc-name')) === after, `reopens on the last viewed place (${after})`);
+      check(errors.length === 0, `no page errors${errors.length ? `: ${errors.join(' | ')}` : ''}`);
+      await context.close();
+    }
+
+    // 5. Location denied
+    console.log('Location permission denied');
+    {
+      const { page, errors, context } = await newPage(browser, { geo: 'denied' });
+      await page.goto(BASE);
+      await page.click('#welcome-locate');
+      await page.waitForSelector('#welcome-error:not([hidden])');
+      check((await text(page, '#welcome-error')).includes('Location access is off'), 'welcome screen explains how to turn location on');
+      await page.click('#welcome-search');
+      await page.click('#current-row');
+      await page.waitForSelector('#loc-error:not([hidden])');
+      check((await text(page, '#loc-error')).includes('Safari Websites'), 'locations sheet explains the Settings path');
+      check(errors.length === 0, 'no page errors');
+      await context.close();
+    }
+
+    // 6. Offline reload with the service worker
+    console.log('Offline');
+    {
+      const offline = { value: false };
+      const { page, errors, context } = await newPage(browser, { seed: { 'wx.last': { type: 'place', place: GEORGETOWN } }, sw: true, offline });
+      await page.goto(BASE);
+      await loaded(page);
+      await page.evaluate(() => navigator.serviceWorker.ready);
+      await page.reload(); // now controlled by the service worker
+      await loaded(page);
+      check(await page.evaluate(() => !!navigator.serviceWorker.controller), 'service worker controls the page');
+      offline.value = true;
+      await context.setOffline(true);
+      await page.reload();
+      await loaded(page);
+      await page.waitForSelector('.status');
+      check((await text(page, '.status')).includes('Offline'), 'offline reload shows the saved forecast with an "Offline" note');
+      check(await page.locator('.mg-title').count() === 4, 'graph still draws offline');
+      const real = errors.filter((e) => !/Failed to load resource|ERR_INTERNET_DISCONNECTED/.test(e));
+      check(real.length === 0, `no page errors${real.length ? `: ${real.join(' | ')}` : ''}`);
+      await context.close();
+    }
+
+    // 7. Dark mode screenshot + manifest/icons
+    console.log('Dark mode, manifest, icons');
+    {
+      const { page, errors, context } = await newPage(browser, { seed: { 'wx.last': { type: 'place', place: GEORGETOWN } }, colorScheme: 'dark', alert: true });
+      await page.goto(BASE);
+      await loaded(page);
+      const bg = await page.evaluate(() => getComputedStyle(document.body).backgroundColor);
+      check(bg === 'rgb(11, 11, 11)', 'dark mode page background');
+      await shot(page, 'us-dark');
+      const man = await page.evaluate(async () => (await fetch('manifest.webmanifest')).json());
+      check(man.display === 'standalone' && man.icons.length === 3, 'manifest is standalone with icons');
+      for (const src of ['icons/icon-192.png', 'icons/icon-512.png', 'icons/icon-maskable-512.png', 'icons/apple-touch-icon.png']) {
+        const ok = await page.evaluate(async (s) => (await fetch(s)).ok, src);
+        check(ok, `${src} loads`);
+      }
+      check(errors.length === 0, 'no page errors');
+      await context.close();
+    }
+  } finally {
+    await browser.close();
+    server.kill();
+  }
+  console.log(`\n${passes} passed, ${failures} failed`);
+  process.exit(failures ? 1 : 0);
+}
+
+main().catch((e) => { console.error(e); process.exit(1); });
