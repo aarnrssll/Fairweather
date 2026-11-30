@@ -2,7 +2,7 @@
 // Weather data is cached by the app itself (localStorage), so other sites pass straight through.
 // Bump VERSION when releasing changes; the new files then replace the old on the next launch.
 
-const VERSION = 'wx-v2';
+const VERSION = 'wx-v3';
 const SHELL = [
   './',
   './index.html',

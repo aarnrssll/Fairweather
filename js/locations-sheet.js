@@ -4,6 +4,7 @@ import * as places from './places.js';
 import { searchPlaces, getCurrentMany } from './sources/openmeteo.js';
 import { weatherIcon, ICON } from './icons.js';
 import { codeKind, fmtTemp, escapeHtml } from './format.js';
+import { forNow } from './weather.js';
 
 export function createLocationsSheet({ onSelect, onFavoritesChanged, getUnits, getSelection }) {
   const sheet = document.getElementById('sheet');
@@ -18,7 +19,7 @@ export function createLocationsSheet({ onSelect, onFavoritesChanged, getUnits, g
   let searchTimer = null;
   let searchSeq = 0;
   let lastResults = [];
-  const temps = new Map(); // placeId -> { temp, code, isDay }
+  const temps = new Map(); // placeId -> { temp, kind, isDay }
 
   function open() {
     sheet.hidden = false;
@@ -186,7 +187,7 @@ export function createLocationsSheet({ onSelect, onFavoritesChanged, getUnits, g
   });
 
   function tempBadge(t) {
-    return `${weatherIcon(codeKind(t.code), t.isDay, 26)}<span class="row-temp">${fmtTemp(t.temp, getUnits())}</span>`;
+    return `${weatherIcon(t.kind, t.isDay, 26)}<span class="row-temp">${fmtTemp(t.temp, getUnits())}</span>`;
   }
 
   async function refreshTemps() {
@@ -194,10 +195,21 @@ export function createLocationsSheet({ onSelect, onFavoritesChanged, getUnits, g
     const cur = places.getSavedCurrentPlace();
     if (cur) list.unshift(cur);
     if (!list.length) return;
+    // Saved forecasts first (works with no connection), then live values when available.
+    for (const p of list) {
+      const saved = places.getCachedWeather(p);
+      if (saved?.version !== 1) continue;
+      try {
+        const c = forNow(saved).current;
+        temps.set(places.placeId(p), { temp: c.tempC, kind: c.kind, isDay: c.isDay });
+      } catch { /* ignore a malformed saved entry */ }
+    }
+    if (!sheet.hidden) { renderCurrent(); renderFavorites(); }
+    if (navigator.onLine === false) return;
     try {
       const data = await getCurrentMany(list);
       data.forEach((d, i) => {
-        if (d?.current) temps.set(places.placeId(list[i]), { temp: d.current.temperature_2m, code: d.current.weather_code, isDay: !!d.current.is_day });
+        if (d?.current) temps.set(places.placeId(list[i]), { temp: d.current.temperature_2m, kind: codeKind(d.current.weather_code), isDay: !!d.current.is_day });
       });
       if (!sheet.hidden) { renderCurrent(); renderFavorites(); }
     } catch { /* temperatures are optional */ }

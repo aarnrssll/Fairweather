@@ -33,7 +33,7 @@ export function radarSource(place) {
  */
 export function mountRadar(el, place, tz) {
   const id = `${place.lat.toFixed(3)},${place.lon.toFixed(3)}`;
-  if (inst && inst.id === id) {
+  if (inst && inst.id === id && !inst.failed) {
     inst.tz = tz;
     el.appendChild(inst.root);
     inst.map.invalidateSize();
@@ -194,6 +194,7 @@ function createRadar(el, place, tz, id) {
       show(frames.length - 1);
     })
     .catch(() => {
+      api.failed = true;
       timeEl.textContent = '';
       msg.hidden = false;
       msg.textContent = navigator.onLine === false
@@ -204,6 +205,7 @@ function createRadar(el, place, tz, id) {
   const api = {
     id,
     source,
+    failed: false,
     tz,
     root,
     map,
@@ -243,7 +245,10 @@ async function noaaFrames() {
     const xml = await getWithTimeout(`${NOAA_WMS}?service=WMS&request=GetCapabilities&version=1.3.0`, 10000, 'text');
     const m = /<Dimension[^>]*name="time"[^>]*>([^<]+)<\/Dimension>/.exec(xml);
     if (m) times = m[1].split(',').map((s) => Date.parse(s.trim())).filter((x) => !Number.isNaN(x)).sort((a, b) => a - b);
-  } catch { /* fall back to computed times below */ }
+  } catch (e) {
+    // No connection: give up (the map can't load either). Other failures: use computed times.
+    if (navigator.onLine === false || e instanceof TypeError) throw e;
+  }
 
   let picked;
   if (times.length) {

@@ -219,14 +219,9 @@ main.slide-right { animation: slideR .25s ease-out; }
 .status-serious { background: var(--serious); }
 .status-critical { background: var(--critical); }
 
-/* Hourly */
+/* Horizontal scrollers (the forecast graph) */
 .hscroll { overflow-x: auto; -webkit-overflow-scrolling: touch; scrollbar-width: none; }
 .hscroll::-webkit-scrollbar { display: none; }
-.hourly { display: flex; gap: 4px; margin: 0 -16px; padding: 0 16px; }
-.hour { flex: none; width: 56px; display: grid; justify-items: center; gap: 4px; padding: 4px 0; }
-.hour-time { font-size: 13px; color: var(--text-secondary); white-space: nowrap; }
-.hour-temp { font-weight: 600; }
-.hour-pop { font-size: 12px; color: var(--text-secondary); }
 
 /* Daily */
 .daily { list-style: none; margin: 0; padding: 0; }

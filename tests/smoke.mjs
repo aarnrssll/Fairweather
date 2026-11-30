@@ -206,6 +206,7 @@ async function main() {
       await page.click('.day-row >> nth=0');
       check((await text(page, '.day-details >> nth=0')).includes('National Weather Service'), 'day details use NWS forecast text');
       check((await text(page, '.foot')).includes('National Weather Service'), 'footer credits NWS and Open-Meteo');
+      check(!(await page.locator('#content').innerText()).includes('Next 48 hours') && await page.locator('.hourly').count() === 0, 'no "Next 48 hours" card');
       await shot(page, 'us-light');
       // Radar (NOAA for the lower 48)
       await page.waitForFunction(() => !document.querySelector('.radar-play')?.disabled);
@@ -316,8 +317,8 @@ async function main() {
       const favNames = async () => page.locator('#fav-list .row-sub').allInnerTexts();
       const f1 = await favNames();
       check(f1.length === 3, `three favorites added (${f1.join(' / ')})`);
-      await page.waitForSelector('#fav-list .row-temp');
-      check(await page.locator('#fav-list .row-temp').count() === 3, 'favorites show current temperatures');
+      const allTemps = await page.waitForFunction(() => document.querySelectorAll('#fav-list .row-temp').length === 3, null, { timeout: 8000 }).then(() => true, () => false);
+      check(allTemps, 'favorites show current temperatures');
       await page.click('#fav-edit');
       await page.click('#fav-list li >> nth=0 >> [data-act="down"]');
       const f2 = await favNames();
@@ -381,24 +382,64 @@ async function main() {
       await context.close();
     }
 
-    // 6. Offline reload with the service worker
-    console.log('Offline');
+    // 6. No connection: saved data for the current place and favorites, with the service worker
+    console.log('No connection (saved data)');
     {
       const offline = { value: false };
-      const { page, errors, context } = await newPage(browser, { seed: { 'wx.last': { type: 'place', place: GEORGETOWN } }, sw: true, offline });
+      const { page, errors, context } = await newPage(browser, {
+        seed: { 'wx.last': { type: 'place', place: GEORGETOWN }, 'wx.favorites': [GEORGETOWN, LONDON] },
+        sw: true, offline, nearStation: true,
+      });
       await page.goto(BASE);
       await loaded(page);
       await page.evaluate(() => navigator.serviceWorker.ready);
+      // Favorites are saved in the background after the first load
+      await page.waitForFunction(() => !!localStorage.getItem('wx.data.51.507,-0.128'), null, { timeout: 15000 });
+      check(true, 'a favorite not yet opened (London) is saved in the background');
       await page.reload(); // now controlled by the service worker
       await loaded(page);
       check(await page.evaluate(() => !!navigator.serviceWorker.controller), 'service worker controls the page');
+
+      // Three hours later, with no connection
       offline.value = true;
       await context.setOffline(true);
+      await context.clock.setSystemTime(NOW + 3 * 3600e3);
       await page.reload();
       await loaded(page);
       await page.waitForSelector('.status');
-      check((await text(page, '.status')).includes('Offline'), 'offline reload shows the saved forecast with an "Offline" note');
-      check(await page.locator('.mg-title').count() === 4, 'graph still draws offline');
+      check((await text(page, '.status')).includes('No connection · showing weather saved 3 hr ago'), `status explains it's saved data (${await text(page, '.status')})`);
+      check((await text(page, '.now-source')).includes('Forecast for this hour'), 'current conditions switch to the forecast for this hour when the saved reading is old');
+      const nowT = await page.evaluate(() => {
+        const v = window.__wx.state.view;
+        const H = v.hourly;
+        const i = H.time.findIndex((t) => t > Date.now()) - 1;
+        return { shown: v.current.tempC, expected: H.temp[i] };
+      });
+      check(nowT.shown === nowT.expected, 'that temperature matches the saved hourly forecast');
+      check(await page.locator('.mg-title').count() === 4, 'graph still draws with no connection');
+      await page.waitForSelector('.radar-msg:not([hidden])');
+      check((await text(page, '.radar-msg')).includes('needs an internet connection'), 'radar says it needs a connection');
+
+      // Swipe to the favorite that was saved in the background
+      await page.keyboard.press('ArrowRight');
+      await page.waitForFunction(() => document.querySelector('.loc-name')?.textContent.startsWith('London'));
+      await loaded(page);
+      check(await page.locator('.now-temp').count() === 1 && (await text(page, '.status')).includes('No connection'), 'the background-saved favorite opens with no connection');
+
+      // Locations list shows temperatures from saved data
+      await page.click('#loc-btn');
+      await page.waitForSelector('.sheet.is-open');
+      await page.waitForSelector('#fav-list .row-temp');
+      check(await page.locator('#fav-list .row-temp').count() === 2, 'Locations list shows saved temperatures with no connection');
+      await page.click('#sheet-done');
+
+      // Back online: updates and the radar loads again
+      offline.value = false;
+      await context.setOffline(false);
+      await page.evaluate(() => window.dispatchEvent(new Event('online')));
+      await page.waitForFunction(() => !document.querySelector('.status') || !document.querySelector('.status').textContent.includes('No connection'), null, { timeout: 10000 });
+      await page.waitForFunction(() => document.querySelector('.radar-play') && !document.querySelector('.radar-play').disabled, null, { timeout: 10000 });
+      check(true, 'back online: forecast updates and the radar loads again');
       const real = errors.filter((e) => !/Failed to load resource|ERR_INTERNET_DISCONNECTED/.test(e));
       check(real.length === 0, `no page errors${real.length ? `: ${real.join(' | ')}` : ''}`);
       await context.close();
