@@ -13,9 +13,8 @@ export const UNIT_PRESETS = {
   metric: { temp: 'C', wind: 'kmh', precip: 'mm', pressure: 'hPa' },
 };
 
-/** Make a valid units object from anything (old 'us'/'metric' strings, partial objects, junk). */
+/** Make a valid units object: unknown or missing choices fall back to US units. */
 export function normalizeUnits(u) {
-  if (u === 'metric') return { ...UNIT_PRESETS.metric };
   if (!u || typeof u !== 'object') return { ...UNIT_PRESETS.us };
   const out = {};
   for (const [k, opts] of Object.entries(UNIT_OPTIONS)) {
