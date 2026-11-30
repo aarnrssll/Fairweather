@@ -307,6 +307,13 @@ async function main() {
       await page.click('#graphs-list label:has(input[data-id="wind"])');
       check((await graphTitles()) === 'Pressure,Temperature,Precip' && await page.locator('#graph .mg-wind').count() === 0,
         `graphs can be reordered and hidden (${await graphTitles()})`);
+      const roLabels = () => page.$$eval('#graph .mg-readout .ro-grid em', (els) => els.map((e) => e.textContent));
+      const roValue = (label) => page.$$eval('#graph .mg-readout .ro-grid span', (els, l) => els.find((e) => e.querySelector('em')?.textContent === l)?.textContent.slice(l.length) ?? null, label);
+      const labels1 = await roLabels();
+      check(!labels1.includes('Wind') && !labels1.includes('Gusts') && labels1.slice(0, 3).join(',') === 'Pressure,Temp,Precip',
+        `readout leaves out hidden graphs and follows graph order (${labels1.join(', ')})`);
+      check(!(await roValue('Precip')).includes('%') && !labels1.includes('Feels like') && !labels1.includes('Humidity') && !labels1.includes('UV'),
+        'readout leaves out rain chance, feels like, humidity and UV while they are off');
       const graphInfo = () => page.evaluate(() => {
         const sc = document.querySelector('#graph .mg-scroll');
         return { hours: window.__wx.state.graph.hours, fits: sc.scrollWidth <= sc.clientWidth + 2 };
@@ -339,6 +346,9 @@ async function main() {
       await page.click('#graph-extras label:has(input[data-extra="feels"])');
       await page.click('#graph-extras label:has(input[data-extra="pop"])');
       check(await page.locator('#graph .mg-feels').count() === 1 && (await text(page, '#graph')).includes('Feels like'), 'feels-like line appears on the Temperature graph, with a legend');
+      const labels2 = await roLabels();
+      check(labels2.includes('Feels like') && /\d+%/.test(await roValue('Precip')) && labels2.includes('Humidity') && labels2.includes('UV'),
+        `readout adds feels like, rain chance, humidity and UV once they are on (${labels2.join(', ')})`);
       await page.click('#graph-days [data-days="7"]');
       const popInfo = await page.evaluate(() => {
         const m = window.__wx.state.view;

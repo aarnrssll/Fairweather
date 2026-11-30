@@ -455,21 +455,23 @@ export function renderMeteogram(root, model, units, { now = Date.now(), panels: 
     const total = (H.precip[i] ?? 0);
     const snowCm = H.snowfall[i] ?? 0;
     const isNow = k === nowK;
+    // Only values for graphs that are switched on, in the same order as the graphs.
+    const item = (label, value) => `<span><em>${label}</em>${value}</span>`;
+    const groups = {
+      temp: () => item('Temp', fmtTemp(H.temp[i], units))
+        + (extras.feels && H.feels?.[i] != null ? item('Feels like', fmtTemp(H.feels[i], units)) : ''),
+      precip: () => item('Precip', `${fmtPrecip(total, units)}${extras.pop && H.pop[i] != null ? ` · ${H.pop[i]}%` : ''}`)
+        + (snowCm > 0 ? item('Snow', fmtSnow(snowCm, units)) : '')
+        + item('Cloud', `L ${H.cloudLow[i] ?? '–'} · M ${H.cloudMid[i] ?? '–'} · H ${H.cloudHigh[i] ?? '–'}%`),
+      wind: () => item('Wind', `${fmtWind(H.wind[i], units)} ${compass(H.windDir[i])}`) + item('Gusts', fmtWind(H.gust[i], units)),
+      pressure: () => item('Pressure', fmtPressure(H.pressure[i], units)),
+      humidity: () => (H.humidity?.[i] != null ? item('Humidity', `${Math.round(H.humidity[i])}%`) : '')
+        + (H.dew?.[i] != null ? item('Dew point', fmtTemp(H.dew[i], units)) : ''),
+      uv: () => (H.uv?.[i] != null ? item('UV', `${Math.round(H.uv[i])} · ${uvCategory(H.uv[i])}`) : ''),
+    };
     readout.innerHTML = `
       <div class="ro-time"><strong>${isNow ? 'Now' : `${fmtWeekday(t, tz)} ${fmtHour(t, tz)}`}</strong></div>
-      <div class="ro-grid">
-        <span><em>Temp</em>${fmtTemp(H.temp[i], units)}</span>
-        <span><em>Precip</em>${fmtPrecip(total, units)}${H.pop[i] != null ? ` · ${H.pop[i]}%` : ''}</span>
-        ${snowCm > 0 ? `<span><em>Snow</em>${fmtSnow(snowCm, units)}</span>` : ''}
-        <span><em>Cloud</em>L ${H.cloudLow[i] ?? '–'} · M ${H.cloudMid[i] ?? '–'} · H ${H.cloudHigh[i] ?? '–'}%</span>
-        <span><em>Wind</em>${fmtWind(H.wind[i], units)} ${compass(H.windDir[i])}</span>
-        <span><em>Gusts</em>${fmtWind(H.gust[i], units)}</span>
-        <span><em>Pressure</em>${fmtPressure(H.pressure[i], units)}</span>
-        ${H.feels?.[i] != null ? `<span><em>Feels like</em>${fmtTemp(H.feels[i], units)}</span>` : ''}
-        ${H.humidity?.[i] != null ? `<span><em>Humidity</em>${Math.round(H.humidity[i])}%</span>` : ''}
-        ${H.dew?.[i] != null ? `<span><em>Dew point</em>${fmtTemp(H.dew[i], units)}</span>` : ''}
-        ${H.uv?.[i] != null ? `<span><em>UV</em>${Math.round(H.uv[i])} · ${uvCategory(H.uv[i])}</span>` : ''}
-      </div>`;
+      <div class="ro-grid">${panels.map((p) => groups[p.key]()).join('')}</div>`;
   }
 
   function kFromEvent(e) {
