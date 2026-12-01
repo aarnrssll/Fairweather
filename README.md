@@ -20,6 +20,10 @@ last forecast it loaded.
     is labeled "fast"; fast falls often come before storms and wind
 
   Tap the graph to read every value for that hour; scroll sideways to see the whole week.
+  **Full screen:** the button next to "Forecast graph" opens it full screen, with the panels fitted to the
+  screen height. Turn the phone sideways for a wider view (about 3 days across); this needs Portrait
+  Orientation Lock off, since iPhone doesn't let web apps rotate themselves. The selected hour and the part
+  of the forecast in view are kept when you turn the phone.
 - **Moon:** phase-accurate moon icons everywhere (flipped for the southern hemisphere), and a moon icon for each day in
   the 7-day forecast (data from Open-Meteo).
 - **Radar map:** the last 2 hours of radar around the place, with play/pause, a time slider and a

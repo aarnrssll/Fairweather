@@ -14,6 +14,8 @@ const AXIS_W = 46;
 const HEADER_H = 40;
 const TITLE_H = 20;
 const BOTTOM_H = 24;
+const FIT_MIN = 0.6; // full screen: plot areas never shrink below 60% of their normal height…
+const FIT_MAX = 1.8; // …or grow past 180%
 const HOUR = 3600 * 1000;
 
 let uid = 0;
@@ -102,9 +104,11 @@ export const GRAPH_PANELS = ['temp', 'precip', 'wind', 'pressure'];
 /**
  * Options: `panels` — which graphs to draw, in order (temp, precip, wind, pressure, humidity, uv);
  * `days` — how many days to show, starting at midnight today;
- * `extras` — { feels: dashed feels-like line on Temperature, pop: chance-of-precipitation row on Precipitation }.
+ * `extras` — { feels: dashed feels-like line on Temperature, pop: chance-of-precipitation row on Precipitation };
+ * `fitHeight` — full screen: stretch or shrink the plot areas so the graph fills this many pixels (titles, icon
+ *   rows and gaps keep their size). Limited to FIT_MIN–FIT_MAX of the normal size; beyond that it scrolls.
  */
-export function renderMeteogram(root, model, units, { now = Date.now(), panels: order = GRAPH_PANELS, days = 7, extras = {} } = {}) {
+export function renderMeteogram(root, model, units, { now = Date.now(), panels: order = GRAPH_PANELS, days = 7, extras = {}, fitHeight = null } = {}) {
   const id = `mg${++uid}`;
   const tz = model.timezone;
   const U = unitLabels(units);
@@ -128,32 +132,42 @@ export function renderMeteogram(root, model, units, { now = Date.now(), panels: 
   const xi = (k) => k * pxh; // position of hour k (k is the index within the window)
 
   // ---- Panel layout ----
-  const panels = [];
-  let y = HEADER_H;
-  const addPanel = (key, bands) => {
-    const p = { key, top: y, titleTop: y };
-    y += TITLE_H;
-    Object.assign(p, bands(y));
-    y = p.bottom + 10;
-    panels.push(p);
-    return p;
-  };
   // Cloud cover comes in three layers (Open-Meteo) or as one total (NWS backup).
   const layered = !!H.cloudLow?.some((v) => v != null);
+  // Plot heights (in px at normal size) are scaled by `fit`; everything else keeps its size.
+  const PLOT_H = { temp: 118, precip: 66, wind: 80, pressure: 72, humidity: 64, uv: 60, ptrend: 64 };
   const DEFS = {
-    temp: (yy) => ({ iconTop: yy, plotTop: yy + 26, bottom: yy + 26 + 118 }),
-    precip: (yy) => {
+    temp: (yy, h) => ({ iconTop: yy, plotTop: yy + 26, bottom: yy + 26 + h }),
+    precip: (yy, h) => {
       const strip = ((layered ? 3 : 1) + (extras.pop ? 1 : 0)) * 11; // optional "chance" row above the cloud rows
-      return { cloudTop: yy, cloudRow: 11, plotTop: yy + strip + 6, bottom: yy + strip + 6 + 66 };
+      return { cloudTop: yy, cloudRow: 11, plotTop: yy + strip + 6, bottom: yy + strip + 6 + h };
     },
-    wind: (yy) => ({ arrowTop: yy, plotTop: yy + 20, bottom: yy + 20 + 80 }),
-    pressure: (yy) => ({ plotTop: yy, bottom: yy + 72 }),
-    humidity: (yy) => ({ plotTop: yy + 4, bottom: yy + 4 + 64 }),
-    uv: (yy) => ({ plotTop: yy + 4, bottom: yy + 4 + 60 }),
-    ptrend: (yy) => ({ plotTop: yy + 4, bottom: yy + 4 + 64 }),
+    wind: (yy, h) => ({ arrowTop: yy, plotTop: yy + 20, bottom: yy + 20 + h }),
+    pressure: (yy, h) => ({ plotTop: yy, bottom: yy + h }),
+    humidity: (yy, h) => ({ plotTop: yy + 4, bottom: yy + 4 + h }),
+    uv: (yy, h) => ({ plotTop: yy + 4, bottom: yy + 4 + h }),
+    ptrend: (yy, h) => ({ plotTop: yy + 4, bottom: yy + 4 + h }),
   };
-  const P = {};
-  for (const key of order) if (DEFS[key] && !P[key]) P[key] = addPanel(key, DEFS[key]);
+  const keys = [...new Set(order)].filter((k) => DEFS[k]);
+  const layout = (fit) => {
+    const out = { panels: [], P: {}, fit };
+    let yy = HEADER_H;
+    for (const key of keys) {
+      const p = { key, top: yy, titleTop: yy, ...DEFS[key](yy + TITLE_H, Math.round(PLOT_H[key] * fit)) };
+      yy = p.bottom + 10;
+      out.panels.push(p);
+      out.P[key] = p;
+    }
+    out.totalH = yy - 10 + BOTTOM_H;
+    return out;
+  };
+  let L = layout(1);
+  if (fitHeight && keys.length) {
+    const plots = keys.reduce((sum, k) => sum + PLOT_H[k], 0);
+    const fit = Math.min(FIT_MAX, Math.max(FIT_MIN, 1 + (fitHeight - L.totalH) / plots));
+    L = layout(fit);
+  }
+  const { panels, P } = L;
   const pT = P.temp || null;
   const pP = P.precip || null;
   const pW = P.wind || null;
@@ -161,7 +175,7 @@ export function renderMeteogram(root, model, units, { now = Date.now(), panels: 
   const pH = P.humidity || null;
   const pU = P.uv || null;
   const pR = P.ptrend || null;
-  const totalH = y - 10 + BOTTOM_H;
+  const totalH = L.totalH;
   if (!panels.length) {
     root.innerHTML = '<p class="mg-empty">All graphs are turned off. You can turn them on in Settings.</p>';
     return { select() {}, selected: 0, pxPerHour: pxh, hours: N, destroy() { root.innerHTML = ''; } };
@@ -570,6 +584,7 @@ export function renderMeteogram(root, model, units, { now = Date.now(), panels: 
     get selected() { return current; },
     get pxPerHour() { return pxh; },
     hours: N,
+    fit: L.fit, // plot-height scale (1 unless fitted to a full-screen height)
     destroy() { root.innerHTML = ''; },
   };
 }
