@@ -269,6 +269,12 @@ async function main() {
       check(ab.includes('Open-Meteo.com') && ab.includes('CC BY 4.0') && ab.includes('National Weather Service') && ab.includes('RainViewer') && ab.includes('OpenStreetMap'), 'About credits all data sources');
       check(/Fairweather\s+App version \S+/.test(ab) && !ab.includes('Forecasts from the National Weather Service'), 'About shows the app name and version, without the old data sources line');
       check(!(await text(page, '.foot')).includes('App version') && !(await text(page, '.foot')).includes('Weather data by'), 'version and credits are no longer in the footer');
+      const support = await page.evaluate(() => {
+        const a = document.querySelector('.foot .support-link');
+        return a && { text: a.textContent.trim(), href: a.href, target: a.target, last: document.querySelector('#content').lastElementChild.contains(a) };
+      });
+      check(support?.text === 'Support Fairweather' && support.href === 'https://ko-fi.com/H0F32BLQ93' && support.target === '_blank' && support.last,
+        'a "Support Fairweather" link to Ko-fi sits at the bottom of the main screen');
       check(!(await page.locator('#content').innerText()).includes('Next 48 hours') && await page.locator('.hourly').count() === 0, 'no "Next 48 hours" card');
       await shot(page, 'us-light');
       // Radar (NOAA for the lower 48)
