@@ -33,7 +33,7 @@ const state = {
   selection: null, // { type: 'current' | 'place', place }
   model: null,
   offline: false, // showing saved data because the last update failed
-  offlineReason: null, // 'network' (no connection) or 'error' (a service failed)
+  offlineReason: null, // 'offline' (phone has no connection), 'unreachable' (service didn't answer) or 'error'
   view: null, // the model adjusted to the present moment (see forNow)
   error: null,
   loading: false,
@@ -78,11 +78,15 @@ function getAbout() {
   if (!v || !state.selection) return info;
   const c = v.current;
   info.place = places.placeLabel(state.selection.place);
+  const provider = v.backup ? 'National Weather Service' : 'Open-Meteo';
   info.source = c.source === 'NWS'
     ? `Observed at ${c.station}, ${timeAgo(c.time)} (National Weather Service)`
     : c.source === 'Forecast'
-      ? `Forecast for this hour, from weather saved ${timeAgo(v.fetchedAt)} (Open-Meteo)`
-      : 'Model estimate (Open-Meteo)';
+      ? `Forecast for this hour, from weather saved ${timeAgo(v.fetchedAt)} (${provider})`
+      : c.source === 'NWS forecast'
+        ? 'Forecast for this hour (National Weather Service)'
+        : 'Model estimate (Open-Meteo)';
+  if (v.backup) info.source += '. Open-Meteo isn’t responding, so the NWS forecast is shown.';
   return info;
 }
 
@@ -115,12 +119,21 @@ async function load() {
     state.error = null;
     setCachedWeather(sel.place, model);
     setTimeout(saveOthers, 1500);
+    scheduleUpgrade(model);
   } catch (e) {
     if (seq !== state.seq) return;
-    const network = navigator.onLine === false || e.name === 'TypeError' || e.name === 'AbortError';
-    state.offlineReason = network ? 'network' : 'error';
+    // Only the phone being offline counts as "no connection". A service that didn't answer is
+    // reported as such; anything else (including a bug in the app) is a plain load error.
+    const reason = navigator.onLine === false ? 'offline'
+      : (e.kind === 'timeout' || e.kind === 'network' || (e.kind === 'http' && (e.status === 429 || e.status >= 500))) ? 'unreachable'
+        : 'error';
+    state.offlineReason = reason;
     if (state.model) state.offline = true;
-    else state.error = network ? 'No connection, and there’s no saved forecast for this place yet. It will load when you’re back online.' : 'Couldn’t load the forecast. Pull down to try again.';
+    else state.error = {
+      offline: 'No connection, and there’s no saved forecast for this place yet. It will load when you’re back online.',
+      unreachable: 'Couldn’t reach the forecast service. It may be busy, or blocked on this network. Pull down to try again.',
+      error: 'Couldn’t load the forecast. Pull down to try again.',
+    }[reason];
   } finally {
     if (seq === state.seq) {
       state.loading = false;
@@ -154,6 +167,20 @@ async function saveOthers() {
   } finally {
     saving = false;
   }
+}
+
+/**
+ * While the backup (NWS) forecast is showing, try Open-Meteo again every 2 minutes (while the app
+ * is on screen) and switch back once it answers.
+ */
+let upgradeTimer = null;
+function scheduleUpgrade(model) {
+  clearTimeout(upgradeTimer);
+  if (!model?.backup) return;
+  upgradeTimer = setTimeout(() => {
+    if (state.model?.backup && !document.hidden && !state.loading) load();
+    else scheduleUpgrade(state.model);
+  }, 2 * 60 * 1000);
 }
 
 async function refreshCurrentLocation() {
@@ -225,8 +252,12 @@ function drawGraph() {
   const el = document.getElementById('graph');
   if (!el || !state.model) return;
   const prevScroll = el.querySelector('.mg-scroll')?.scrollLeft;
+  const H = state.model.hourly;
+  const has = (arr) => !!arr?.some((v) => v != null);
+  // Leave out graphs with no data (e.g. pressure and UV while the backup forecast is showing).
+  const hasData = { pressure: has(H.pressure), uv: has(H.uv), humidity: has(H.humidity) };
   state.graph = renderMeteogram(el, forNow(state.model), state.units, {
-    panels: state.layout.graphs.filter((x) => x.visible).map((x) => x.id),
+    panels: state.layout.graphs.filter((x) => x.visible && hasData[x.id] !== false).map((x) => x.id),
     days: state.layout.graphDays,
     extras: state.layout.graphExtras,
   });
@@ -279,7 +310,7 @@ function renderStatus() {
   const m = state.model;
   let html = '';
   if (state.offline && m) {
-    const why = state.offlineReason === 'network' ? 'No connection' : 'Couldn’t update';
+    const why = { offline: 'No connection', unreachable: 'Forecast service not responding' }[state.offlineReason] || 'Couldn’t update';
     html = `<div class="status">${why} · showing weather saved ${timeAgo(m.fetchedAt)}</div>`;
   }
   else if (state.loading && m) html = '<div class="status is-quiet">Updating…</div>';

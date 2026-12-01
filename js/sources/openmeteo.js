@@ -20,21 +20,49 @@ const DAILY_VARS = [
   'precipitation_sum', 'snowfall_sum', 'sunrise', 'sunset', 'uv_index_max', 'moon_phase',
 ];
 
+/**
+ * Fetch JSON with a timeout. Errors carry `kind` so callers can tell what went wrong:
+ * 'timeout' (no answer in time), 'network' (the request itself failed: offline, blocked, DNS…)
+ * or 'http' (the service answered with an error; `status` holds the code). Errors without `kind`
+ * come from our own code, never from the network.
+ */
 export async function fetchJson(url, { timeout = 10000, headers } = {}) {
   const ctrl = new AbortController();
-  const timer = setTimeout(() => ctrl.abort(), timeout);
+  let timedOut = false;
+  const timer = setTimeout(() => { timedOut = true; ctrl.abort(); }, timeout);
+  let res;
   try {
-    const res = await fetch(url, { signal: ctrl.signal, headers });
-    if (!res.ok) {
-      const err = new Error(`HTTP ${res.status} for ${new URL(url).host}`);
-      err.status = res.status;
-      throw err;
-    }
-    return await res.json();
+    res = await fetch(url, { signal: ctrl.signal, headers });
+  } catch (e) {
+    const err = new Error(timedOut ? `No answer from ${new URL(url).host} in ${timeout / 1000} s` : `Couldn't reach ${new URL(url).host}`);
+    err.kind = timedOut ? 'timeout' : 'network';
+    err.cause = e;
+    throw err;
   } finally {
     clearTimeout(timer);
   }
+  if (!res.ok) {
+    const err = new Error(`HTTP ${res.status} for ${new URL(url).host}`);
+    err.kind = 'http';
+    err.status = res.status;
+    throw err;
+  }
+  try {
+    return await res.json();
+  } catch (e) {
+    const err = new Error(`Unreadable answer from ${new URL(url).host}`);
+    err.kind = 'network'; // a cut-off or garbled response
+    err.cause = e;
+    throw err;
+  }
 }
+
+/** The service didn't answer usefully (as opposed to a bug in our code). */
+export function isUnavailable(e) {
+  return e?.kind === 'timeout' || e?.kind === 'network' || (e?.kind === 'http' && (e.status === 429 || e.status >= 500));
+}
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 export function forecastUrl(place, days = 7) {
   const p = new URLSearchParams({
@@ -52,8 +80,23 @@ export function forecastUrl(place, days = 7) {
   return `${FORECAST}?${p}`;
 }
 
+const FORECAST_TIMEOUT_MS = 12000;
+const RETRY_DELAY_MS = 1500;
+
+/**
+ * The forecast, with one quick retry: if the first try fails fast (network error, 429, 5xx),
+ * wait 1.5 s and try again. A full timeout isn't retried, so a backup source isn't held up.
+ */
 export async function getForecast(place, days = 7) {
-  return fetchJson(forecastUrl(place, days));
+  const url = forecastUrl(place, days);
+  const started = Date.now();
+  try {
+    return await fetchJson(url, { timeout: FORECAST_TIMEOUT_MS });
+  } catch (e) {
+    if (!isUnavailable(e) || e.kind === 'timeout' || Date.now() - started > 4000) throw e;
+    await sleep(RETRY_DELAY_MS);
+    return fetchJson(url, { timeout: FORECAST_TIMEOUT_MS });
+  }
 }
 
 export async function getAirQuality(place) {
