@@ -138,10 +138,12 @@ export function renderMeteogram(root, model, units, { now = Date.now(), panels: 
     panels.push(p);
     return p;
   };
+  // Cloud cover comes in three layers (Open-Meteo) or as one total (NWS backup).
+  const layered = !!H.cloudLow?.some((v) => v != null);
   const DEFS = {
     temp: (yy) => ({ iconTop: yy, plotTop: yy + 26, bottom: yy + 26 + 118 }),
     precip: (yy) => {
-      const strip = (extras.pop ? 4 : 3) * 11; // optional "chance" row above the three cloud rows
+      const strip = ((layered ? 3 : 1) + (extras.pop ? 1 : 0)) * 11; // optional "chance" row above the cloud rows
       return { cloudTop: yy, cloudRow: 11, plotTop: yy + strip + 6, bottom: yy + strip + 6 + 66 };
     },
     wind: (yy) => ({ arrowTop: yy, plotTop: yy + 20, bottom: yy + 20 + 80 }),
@@ -189,7 +191,7 @@ export function renderMeteogram(root, model, units, { now = Date.now(), panels: 
   const wD = niceDomain(0, Math.max(...valid(gust), ...valid(wind), 1), 3, { floorZero: true, minRange: { mph: 20, kmh: 30, ms: 10, kn: 20 }[units.wind] || 20 });
   const yW = (v) => pW.bottom - (v / wD.hi) * (pW.bottom - pW.plotTop);
 
-  const bv = valid(press);
+  const bv = valid(press).length ? valid(press) : [units.pressure === 'inHg' ? 29.9 : 1013];
   const bD = niceDomain(Math.min(...bv), Math.max(...bv), 3, { minRange: units.pressure === 'inHg' ? 0.3 : 10 });
   const yB = (v) => pB.bottom - ((v - bD.lo) / (bD.hi - bD.lo)) * (pB.bottom - pB.plotTop);
 
@@ -300,9 +302,8 @@ export function renderMeteogram(root, model, units, { now = Date.now(), panels: 
 
   if (pP) {
     // ---- Clouds (three rows) ----
-    const rows = extras.pop
-      ? [['pop', 0], ['cloudHigh', 1], ['cloudMid', 2], ['cloudLow', 3]]
-      : [['cloudHigh', 0], ['cloudMid', 1], ['cloudLow', 2]];
+    const cloudRows = layered ? ['cloudHigh', 'cloudMid', 'cloudLow'] : ['cloudTotal'];
+    const rows = (extras.pop ? ['pop', ...cloudRows] : cloudRows).map((k, r) => [k, r]);
     for (const [key, r] of rows) {
       const yy = pP.cloudTop + r * pP.cloudRow;
       for (let k = 0; k < N; k++) {
@@ -393,7 +394,7 @@ export function renderMeteogram(root, model, units, { now = Date.now(), panels: 
   if (pB) a += axisLabels(bD.ticks, yB, (v) => (units.pressure === 'inHg' ? v.toFixed(1) : Math.round(v)));
   if (pH) a += axisLabels(hTicks, yH, (v) => `${v}%`);
   if (pU) a += axisLabels(uTicks, yU, (v) => v);
-  if (pP) (extras.pop ? ['Chance', 'High', 'Mid', 'Low'] : ['High', 'Mid', 'Low']).forEach((l, r) => {
+  if (pP) [...(extras.pop ? ['Chance'] : []), ...(layered ? ['High', 'Mid', 'Low'] : ['Cloud'])].forEach((l, r) => {
     a += `<text class="mg-tick mg-cloud-label" x="${AXIS_W - 6}" y="${pP.cloudTop + r * pP.cloudRow + 8.5}" text-anchor="end">${l}</text>`;
   });
 
@@ -463,7 +464,7 @@ export function renderMeteogram(root, model, units, { now = Date.now(), panels: 
         + (extras.feels && H.feels[i] != null ? item('Feels like', fmtTemp(H.feels[i], units)) : ''),
       precip: () => item('Precip', `${fmtPrecip(total, units)}${extras.pop && H.pop[i] != null ? ` · ${H.pop[i]}%` : ''}`)
         + (snowCm > 0 ? item('Snow', fmtSnow(snowCm, units)) : '')
-        + item('Cloud', `L ${H.cloudLow[i] ?? '–'} · M ${H.cloudMid[i] ?? '–'} · H ${H.cloudHigh[i] ?? '–'}%`),
+        + item('Cloud', layered ? `L ${H.cloudLow[i] ?? '–'} · M ${H.cloudMid[i] ?? '–'} · H ${H.cloudHigh[i] ?? '–'}%` : `${H.cloudTotal?.[i] ?? '–'}%`),
       wind: () => item('Wind', `${fmtWind(H.wind[i], units)} ${compass(H.windDir[i])}`) + item('Gusts', fmtWind(H.gust[i], units)),
       pressure: () => item('Pressure', fmtPressure(H.pressure[i], units)),
       humidity: () => (H.humidity[i] != null ? item('Humidity', `${Math.round(H.humidity[i])}%`) : '')

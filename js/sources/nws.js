@@ -46,6 +46,7 @@ export async function getPoint(lat, lon) {
   const rel = p.relativeLocation?.properties || {};
   const point = {
     forecast: p.forecast,
+    grid: p.forecastGridData,
     stations: p.observationStations,
     timeZone: p.timeZone,
     city: rel.city || null,
@@ -54,6 +55,16 @@ export async function getPoint(lat, lon) {
   cache[key] = point;
   savePointsCache(cache);
   return point;
+}
+
+/**
+ * Detailed hourly forecast data for the backup forecast (see js/nws-backup.js).
+ * Points saved before `grid` was stored get it from the forecast URL.
+ */
+export async function getGridpoint(point) {
+  const url = point.grid || point.forecast.replace(/\/forecast$/, '');
+  const data = await fetchJson(url, { headers: HEADERS, timeout: 15000 });
+  return data.properties;
 }
 
 export async function getForecastPeriods(point) {

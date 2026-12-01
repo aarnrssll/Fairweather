@@ -21,6 +21,8 @@ const SHELL = [
   './js/gestures.js',
   './js/updates.js',
   './js/install.js',
+  './js/nws-backup.js',
+  './js/sun.js',
   './js/sections/alerts.js',
   './js/sections/now.js',
   './js/sections/daily.js',

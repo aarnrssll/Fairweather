@@ -16,6 +16,13 @@ curl -sf --max-time 30 --retry 3 --retry-all-errors "${NWS[@]}" "https://api.wea
 FC=$(python3 -c "import json;print(json.load(open('nws-points.json'))['properties']['forecast'])")
 ST=$(python3 -c "import json;print(json.load(open('nws-points.json'))['properties']['observationStations'])")
 curl -sf --max-time 30 --retry 3 --retry-all-errors "${NWS[@]}" "$FC" -o nws-forecast.json
+# Gridpoint data for the NWS backup forecast, trimmed to the fields the app uses
+GRID=$(python3 -c "import json;print(json.load(open('nws-points.json'))['properties']['forecastGridData'])")
+curl -sf --max-time 30 --retry 3 --retry-all-errors "${NWS[@]}" "$GRID" | python3 -c "
+import json,sys
+p=json.load(sys.stdin)['properties']
+keep=['updateTime','elevation','temperature','apparentTemperature','dewpoint','relativeHumidity','skyCover','windSpeed','windGust','windDirection','probabilityOfPrecipitation','quantitativePrecipitation','snowfallAmount','weather']
+json.dump({'properties':{k:p[k] for k in keep if k in p}},open('nws-gridpoint.json','w'),separators=(',',':'))"
 curl -sf --max-time 30 --retry 3 --retry-all-errors "${NWS[@]}" "$ST?limit=3" -o nws-stations.json
 SID=$(python3 -c "import json;print(json.load(open('nws-stations.json'))['features'][0]['id'])")
 curl -sf --max-time 30 --retry 3 --retry-all-errors "${NWS[@]}" "$SID/observations/latest" -o nws-observation.json

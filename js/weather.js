@@ -3,6 +3,7 @@
 import * as om from './sources/openmeteo.js';
 import * as nws from './sources/nws.js';
 import { dayKey, nwsTextKind, codeKind, codeText } from './format.js';
+import { buildBackupModel } from './nws-backup.js';
 
 const OBS_MAX_AGE_MS = 90 * 60 * 1000;
 
@@ -10,15 +11,30 @@ async function settle(promise) {
   try { return { ok: true, value: await promise }; } catch (error) { return { ok: false, error }; }
 }
 
-/** Fetch everything for a place. Throws only if Open-Meteo (the backbone) fails. */
+/**
+ * Fetch everything for a place. Open-Meteo is the main source; if it doesn't answer (timeout,
+ * network failure, 429/5xx) and the place is covered by NWS, the NWS forecast is used instead
+ * (model.backup = true). Otherwise the Open-Meteo error is thrown (it carries `kind`).
+ */
 export async function loadWeather(place, { days = 7 } = {}) {
-  const forecastP = om.getForecast(place, days);
+  const forecastP = settle(om.getForecast(place, days));
   const aqP = settle(om.getAirQuality(place));
   const nwsP = settle(loadNws(place));
 
-  const forecast = await forecastP; // required
-  const [aq, nwsRes] = await Promise.all([aqP, nwsP]);
-  return buildModel(place, forecast, aq.ok ? aq.value : null, nwsRes);
+  const fc = await forecastP;
+  if (fc.ok) {
+    const [aq, nwsRes] = await Promise.all([aqP, nwsP]);
+    return buildModel(place, fc.value, aq.ok ? aq.value : null, nwsRes);
+  }
+  if (!om.isUnavailable(fc.error)) throw fc.error;
+  const nwsRes = await nwsP;
+  if (nwsRes.ok && nwsRes.value.covered) {
+    try {
+      const grid = await nws.getGridpoint(nwsRes.value.point);
+      return buildBackupModel(place, grid, nwsRes.value);
+    } catch { /* the backup failed too: report the main service's error */ }
+  }
+  throw fc.error;
 }
 
 async function loadNws(place) {

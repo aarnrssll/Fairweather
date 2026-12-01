@@ -40,6 +40,10 @@ last forecast it loaded.
   - Settings are saved on the phone; "Reset layout to default" restores the original layout.
   - About: app version, where the current conditions come from for the place you're viewing (a nearby
     NWS station, Open-Meteo's model, or the saved forecast when offline), and data credits.
+- **When Open-Meteo doesn't answer:** the app retries once, then (for US places) uses the National Weather Service
+  forecast instead, with a note saying so; pressure, cloud layers, UV and air quality are unavailable until
+  Open-Meteo is back, and the app switches back automatically (it checks every 2 minutes). Outside the US it
+  shows saved weather or "Couldn't reach the forecast service" ("No connection" only when the phone is offline).
 - **Works with no connection:** every forecast is saved on the phone, and your current location and
   favorites are saved in the background (refreshed when over 30 minutes old). With no connection the app
   shows the saved weather with a "No connection · showing weather saved X ago" note. If the saved reading

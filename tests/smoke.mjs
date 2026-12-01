@@ -57,6 +57,10 @@ async function routes(context, opt = {}) {
     if (gate(route)) return;
     const u = new URL(route.request().url());
     if (opt.seenDays && u.searchParams.get('hourly')) opt.seenDays.push(Number(u.searchParams.get('forecast_days')));
+    // Open-Meteo trouble: down (no answer), failing once then fine, or answering with garbage
+    if (opt.omDown?.value) return route.abort(opt.omDown.value === 'timeout' ? 'timedout' : 'failed');
+    if (opt.omFlaky?.remaining > 0 && u.searchParams.get('hourly')) { opt.omFlaky.remaining--; return route.abort('failed'); }
+    if (opt.omBad && u.searchParams.get('hourly')) return json(route, {});
     const lats = u.searchParams.get('latitude').split(',').map(Number);
     if (!u.searchParams.get('hourly')) {
       // favorites list: current conditions for several places
@@ -94,6 +98,7 @@ async function routes(context, opt = {}) {
       return lat > 45 ? json(route, { title: 'Data Unavailable For Requested Point' }, 404) : json(route, fx('nws-points.json'));
     }
     if (p.endsWith('/forecast')) return json(route, fx('nws-forecast.json'));
+    if (/^\/gridpoints\/[^/]+\/[^/]+$/.test(p)) return json(route, shiftedGrid());
     if (p.endsWith('/stations')) {
       const st = fx('nws-stations.json');
       if (opt.nearStation) st.features[0].geometry.coordinates = [-105.70, 39.72];
@@ -107,6 +112,21 @@ async function routes(context, opt = {}) {
     if (p.startsWith('/alerts/active')) return json(route, opt.alert ? ALERT : { features: [] });
     return json(route, { title: 'not mocked' }, 404);
   });
+}
+
+/** The NWS gridpoint fixture with its times moved to start at the test clock's UTC midnight. */
+function shiftedGrid() {
+  const g = fx('nws-gridpoint.json');
+  const first = Date.parse(g.properties.temperature.values[0].validTime.split('/')[0]);
+  const target = Math.floor(NOW / 86400000) * 86400000;
+  const delta = target - first;
+  for (const series of Object.values(g.properties)) {
+    for (const v of series?.values || []) {
+      const [start, dur] = v.validTime.split('/');
+      v.validTime = `${new Date(Date.parse(start) + delta).toISOString().replace('.000Z', '+00:00')}/${dur}`;
+    }
+  }
+  return g;
 }
 
 async function newPage(browser, { seed, geo, colorScheme = 'light', sw = false, ...opt } = {}) {
@@ -651,6 +671,102 @@ async function main() {
       check(true, 'back online: forecast updates and the radar loads again');
       const real = errors.filter((e) => !/Failed to load resource|ERR_INTERNET_DISCONNECTED/.test(e));
       check(real.length === 0, `no page errors${real.length ? `: ${real.join(' | ')}` : ''}`);
+      await context.close();
+    }
+
+    // 6a. The forecast service (Open-Meteo) doesn't answer
+    console.log('Forecast service not answering');
+    {
+      // Calculations used by the backup
+      const { page: p0, context: c0 } = await newPage(browser, {});
+      await p0.goto(BASE);
+      const calc = await p0.evaluate(async ({ us, uk }) => {
+        const { sunTimes } = await import('./js/sun.js');
+        const { durationHours } = await import('./js/nws-backup.js');
+        const worst = (f, lat, lon) => Math.max(...f.daily.time.map((t, i) => {
+          const s = sunTimes(t * 1000 + 12 * 3600e3, lat, lon);
+          return Math.max(Math.abs(s.sunrise / 1000 - f.daily.sunrise[i]), Math.abs(s.sunset / 1000 - f.daily.sunset[i])) / 60;
+        }));
+        return {
+          sunUS: worst(us, 39.7061, -105.6975), sunUK: worst(uk, 51.5074, -0.1278),
+          dur: ['PT1H', 'PT2H', 'P2DT6H', 'PT45M', 'P1D'].map(durationHours).join(','),
+        };
+      }, { us: omUS, uk: fx('om-forecast-uk.json') });
+      check(calc.sunUS < 3 && calc.sunUK < 3, `computed sunrise/sunset match Open-Meteo's within 3 min (worst ${calc.sunUS.toFixed(1)} / ${calc.sunUK.toFixed(1)} min)`);
+      check(calc.dur === '1,2,54,1,24', `NWS time spans are read correctly (${calc.dur})`);
+      await c0.close();
+
+      // US place: the NWS backup takes over, then Open-Meteo comes back
+      const omDown = { value: 'network' };
+      const { page, errors, context } = await newPage(browser, { seed: { 'wx.last': { type: 'place', place: GEORGETOWN } }, omDown, nearStation: true, alert: true });
+      await page.goto(BASE);
+      await loaded(page);
+      await page.waitForFunction(() => window.__wx.state.model && !window.__wx.state.loading);
+      const b = await page.evaluate(() => {
+        const v = window.__wx.state.view;
+        const today = v.daily[v.todayIdx];
+        return { backup: v.model?.backup ?? window.__wx.state.model.backup, rise: today.sunrise, set: today.sunset };
+      });
+      check(b.backup === true, 'a US place falls back to the National Weather Service forecast');
+      check((await text(page, '.foot')).includes('National Weather Service forecast') && !(await page.locator('#content').innerText()).includes('No connection'),
+        'the footer explains the backup, and nothing says "No connection"');
+      const titles = await page.$$eval('#graph .mg-title', (els) => els.map((e) => e.firstChild.textContent.split(' (')[0].trim()).join(','));
+      check(titles === 'Temperature,Precip,Wind', `the graph keeps what NWS provides and leaves out pressure (${titles})`);
+      const cloudRows = await page.$$eval('#graph .mg-cloud-label', (els) => els.map((e) => e.textContent).join(','));
+      check(cloudRows === 'Cloud' && await page.locator('#graph .mg-cloud').count() > 0, `clouds show as one "Cloud" row (${cloudRows})`);
+      check(await page.locator('.day').count() === 7 && /^-?\d+°$/.test(await text(page, '.now-temp')), '7-day list and current temperature are shown');
+      check((await text(page, '[data-tile="pressure"]')).includes('–') && (await text(page, '[data-tile="aqi"]')).includes('–'), 'pressure and air quality show as unavailable');
+      const sunTile = await text(page, '[data-tile="sun"]');
+      check(/\d{1,2}:\d{2}\s?AM/.test(sunTile) && /\d{1,2}:\d{2}\s?PM/.test(sunTile) && b.rise < b.set, `sunrise and sunset are still shown (${sunTile.replace(/\s+/g, ' ')})`);
+      check(await page.locator('.alert').count() === 1, 'NWS alerts still show');
+      check((await about(page)).includes('Open-Meteo isn’t responding'), 'About explains where the forecast came from');
+      await shot(page, 'nws-backup');
+      // Open-Meteo answers again
+      omDown.value = false;
+      await page.evaluate(() => window.__wx.refresh());
+      await page.waitForFunction(() => window.__wx.state.model && !window.__wx.state.model.backup && !window.__wx.state.loading, null, { timeout: 10000 }).catch(() => {});
+      check(await page.evaluate(() => !window.__wx.state.model.backup) && !(await text(page, '.foot')).includes('National Weather Service forecast')
+        && (await page.$$eval('#graph .mg-title', (els) => els.length)) === 4, 'when Open-Meteo answers again, the full forecast comes back');
+      const real = errors.filter((e) => !/Failed to load resource/.test(e));
+      check(real.length === 0, `no page errors${real.length ? `: ${real.join(' | ')}` : ''}`);
+      await context.close();
+    }
+    {
+      // Open-Meteo fails once, then answers: the quick retry gets the normal forecast
+      const omFlaky = { remaining: 1 };
+      const seenDays = [];
+      const { page, errors, context } = await newPage(browser, { seed: { 'wx.last': { type: 'place', place: GEORGETOWN } }, omFlaky, seenDays });
+      await page.goto(BASE);
+      await loaded(page);
+      await page.waitForFunction(() => window.__wx.state.model && !window.__wx.state.loading);
+      check(await page.evaluate(() => !window.__wx.state.model.backup) && seenDays.length === 2, `a failed first try is retried and the normal forecast loads (${seenDays.length} tries)`);
+      check(errors.filter((e) => !/Failed to load resource/.test(e)).length === 0, 'no page errors');
+      await context.close();
+    }
+    {
+      // Outside the US there's no backup: accurate message, then saved weather
+      const omDown = { value: 'timeout' };
+      const { page, context } = await newPage(browser, { seed: { 'wx.last': { type: 'place', place: LONDON } }, omDown });
+      await page.goto(BASE);
+      await page.waitForFunction(() => { const p = document.querySelector('.empty p'); return p && !p.textContent.startsWith('Loading'); }, null, { timeout: 30000 });
+      const msg = await text(page, '.empty p');
+      check(msg.includes('Couldn’t reach the forecast service') && !msg.includes('No connection'), `outside the US with nothing saved: "Couldn't reach the forecast service" (${msg.slice(0, 50)}…)`);
+      omDown.value = false;
+      await page.reload();
+      await loaded(page);
+      omDown.value = 'network';
+      await page.reload();
+      await loaded(page);
+      check(await statusSays(page, 'Forecast service not responding'), `with saved weather: "Forecast service not responding · showing weather saved…"`);
+      await context.close();
+    }
+    {
+      // A broken answer (a code error, not a network one) is never called "No connection"
+      const { page, context } = await newPage(browser, { seed: { 'wx.last': { type: 'place', place: LONDON } }, omBad: true });
+      await page.goto(BASE);
+      await page.waitForFunction(() => { const p = document.querySelector('.empty p'); return p && !p.textContent.startsWith('Loading'); }, null, { timeout: 30000 });
+      const msg = await text(page, '.empty p');
+      check(msg.startsWith('Couldn’t load the forecast'), `an unreadable forecast says "Couldn't load the forecast" (${msg.slice(0, 40)}…)`);
       await context.close();
     }
 
