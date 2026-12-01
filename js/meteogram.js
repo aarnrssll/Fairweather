@@ -150,6 +150,7 @@ export function renderMeteogram(root, model, units, { now = Date.now(), panels: 
     pressure: (yy) => ({ plotTop: yy, bottom: yy + 72 }),
     humidity: (yy) => ({ plotTop: yy + 4, bottom: yy + 4 + 64 }),
     uv: (yy) => ({ plotTop: yy + 4, bottom: yy + 4 + 60 }),
+    ptrend: (yy) => ({ plotTop: yy + 4, bottom: yy + 4 + 64 }),
   };
   const P = {};
   for (const key of order) if (DEFS[key] && !P[key]) P[key] = addPanel(key, DEFS[key]);
@@ -159,6 +160,7 @@ export function renderMeteogram(root, model, units, { now = Date.now(), panels: 
   const pB = P.pressure || null;
   const pH = P.humidity || null;
   const pU = P.uv || null;
+  const pR = P.ptrend || null;
   const totalH = y - 10 + BOTTOM_H;
   if (!panels.length) {
     root.innerHTML = '<p class="mg-empty">All graphs are turned off. You can turn them on in Settings.</p>';
@@ -203,6 +205,26 @@ export function renderMeteogram(root, model, units, { now = Date.now(), panels: 
   const uTicks = [0, 3, 6, 8, 11].filter((v) => v <= uHi);
   const yU = (v) => pU.bottom - (v / uHi) * (pU.bottom - pU.plotTop);
 
+  // Pressure change over the previous 3 hours (the standard "pressure tendency"), in display units.
+  // Uses the full hourly series, which starts a day earlier, so every shown hour has a value.
+  const inHg = units.pressure === 'inHg';
+  const toUnit = (hpa) => (inHg ? hpa * 0.0295299830714 : hpa);
+  const ptrHpa = idx.map((i) => (i >= 3 && H.pressure[i] != null && H.pressure[i - 3] != null ? H.pressure[i] - H.pressure[i - 3] : null));
+  const ptr = ptrHpa.map((v) => (v == null ? null : toUnit(v)));
+  const STEADY_HPA = 1; // same threshold as the Rising/Steady/Falling label on the pressure tile
+  const FAST_HPA = 6; // the usual "rising/falling rapidly" mark
+  // Scale: symmetric, at least ±0.1 inHg / ±3 hPa, and never more than 2 labels each side of zero
+  // (the panel is short), so bigger changes get a bigger step rather than more labels.
+  const ptrMax = Math.max(0, ...ptr.map((v) => Math.abs(v ?? 0))) * 1.1;
+  const steps = inHg ? [0.1, 0.2, 0.3, 0.5, 1, 2] : [3, 6, 10, 15, 30, 60];
+  const rStep = steps.find((s) => ptrMax <= 2 * s) ?? steps.at(-1);
+  const rLim = Math.max(1, Math.ceil(ptrMax / rStep - 1e-9)) * rStep;
+  const rTicks = [];
+  for (let v = -rLim; v <= rLim + rStep / 1e6; v += rStep) rTicks.push(Math.round(v / rStep) * rStep);
+  const yR = (v) => (pR.plotTop + pR.bottom) / 2 - (v / rLim) * ((pR.bottom - pR.plotTop) / 2);
+  const ptrLabel = (hpa) => (Math.abs(hpa) < STEADY_HPA ? 'Steady' : `${hpa > 0 ? 'Rising' : 'Falling'}${Math.abs(hpa) >= FAST_HPA ? ' fast' : ''}`);
+  const fmtDelta = (v) => `${v > 0 ? '+' : v < 0 ? '−' : ''}${inHg ? Math.abs(v).toFixed(2) : Math.abs(v).toFixed(1)}`;
+
   const xs = idx.map((_, k) => xi(k));
 
   // ---- Build the plot SVG ----
@@ -228,6 +250,7 @@ export function renderMeteogram(root, model, units, { now = Date.now(), panels: 
   if (pB) g += grid(pB, bD.ticks, yB);
   if (pH) g += grid(pH, hTicks, yH);
   if (pU) g += grid(pU, uTicks, yU);
+  if (pR) g += grid(pR, rTicks.filter((v) => v !== 0), yR);
   // Freezing line, slightly stronger
   const freeze = units.temp === 'F' ? 32 : 0;
   if (pT && freeze > tD.lo && freeze < tD.hi) g += `<line class="mg-freeze" x1="0" x2="${W}" y1="${f1(yT(freeze))}" y2="${f1(yT(freeze))}"/>`;
@@ -371,6 +394,29 @@ export function renderMeteogram(root, model, units, { now = Date.now(), panels: 
     g += `<path class="mg-line mg-uv" d="${linePath(xs, uvv.map((v) => (v == null ? null : yU(v))))}"/>`;
   }
 
+  if (pR) {
+    // ---- Pressure change (3 h): steady band, zero line, bars up (rising) or down (falling) ----
+    const s = toUnit(STEADY_HPA);
+    g += `<rect class="mg-steady-band" x="0" y="${f1(yR(s))}" width="${W}" height="${f1(yR(-s) - yR(s))}"/>`;
+    g += `<line class="mg-zero" x1="0" x2="${W}" y1="${f1(yR(0))}" y2="${f1(yR(0))}"/>`;
+    const bw = Math.max(1.5, pxh - 2);
+    for (let k = 0; k < N; k++) {
+      const v = ptr[k];
+      if (v == null || Math.abs(v) < 1e-9) continue;
+      const cls = Math.abs(ptrHpa[k]) < STEADY_HPA ? 'mg-ptr-steady' : v > 0 ? 'mg-ptr-up' : 'mg-ptr-down';
+      const x0 = xs[k] - bw / 2;
+      const y0 = yR(0);
+      const y1 = yR(v);
+      // Rounded end away from the zero line, square at the zero line
+      const top = Math.min(y0, y1), h = Math.abs(y1 - y0);
+      const r = Math.min(2, bw / 2, h);
+      const d = v > 0
+        ? `M${f1(x0)} ${f1(y0)}V${f1(top + r)}Q${f1(x0)} ${f1(top)} ${f1(x0 + r)} ${f1(top)}H${f1(x0 + bw - r)}Q${f1(x0 + bw)} ${f1(top)} ${f1(x0 + bw)} ${f1(top + r)}V${f1(y0)}Z`
+        : `M${f1(x0)} ${f1(y0)}V${f1(y1 - r)}Q${f1(x0)} ${f1(y1)} ${f1(x0 + r)} ${f1(y1)}H${f1(x0 + bw - r)}Q${f1(x0 + bw)} ${f1(y1)} ${f1(x0 + bw)} ${f1(y1 - r)}V${f1(y0)}Z`;
+      g += `<path class="mg-bar mg-ptr ${cls}" data-k="${k}" d="${d}"/>`;
+    }
+  }
+
   // Now marker
   if (now >= t0 && now <= end) {
     const xn = x(now);
@@ -394,6 +440,7 @@ export function renderMeteogram(root, model, units, { now = Date.now(), panels: 
   if (pB) a += axisLabels(bD.ticks, yB, (v) => (units.pressure === 'inHg' ? v.toFixed(1) : Math.round(v)));
   if (pH) a += axisLabels(hTicks, yH, (v) => `${v}%`);
   if (pU) a += axisLabels(uTicks, yU, (v) => v);
+  if (pR) a += axisLabels(rTicks, yR, (v) => (v === 0 ? '0' : `${v > 0 ? '+' : '−'}${inHg ? Math.abs(v).toFixed(1) : Math.abs(v)}`));
   if (pP) [...(extras.pop ? ['Chance'] : []), ...(layered ? ['High', 'Mid', 'Low'] : ['Cloud'])].forEach((l, r) => {
     a += `<text class="mg-tick mg-cloud-label" x="${AXIS_W - 6}" y="${pP.cloudTop + r * pP.cloudRow + 8.5}" text-anchor="end">${l}</text>`;
   });
@@ -407,6 +454,7 @@ export function renderMeteogram(root, model, units, { now = Date.now(), panels: 
     pressure: `Pressure (${U.pressure})`,
     humidity: 'Humidity (%)',
     uv: 'UV index <span class="mg-leg">Bands: Low 0–2 up to Extreme 11+</span>',
+    ptrend: `Pressure change, 3 h (${U.pressure}) <span class="mg-leg">${sw('sw-rise')}Rising ${sw('sw-fall')}Falling</span>`,
   };
   // In display order, so screen readers read them top to bottom.
   const titles = panels.map((p) => `<div class="mg-title" style="top:${p.titleTop}px">${titleHtml[p.key]}</div>`).join('');
@@ -470,6 +518,7 @@ export function renderMeteogram(root, model, units, { now = Date.now(), panels: 
       humidity: () => (H.humidity[i] != null ? item('Humidity', `${Math.round(H.humidity[i])}%`) : '')
         + (H.dew[i] != null ? item('Dew point', fmtTemp(H.dew[i], units)) : ''),
       uv: () => (H.uv[i] != null ? item('UV', `${Math.round(H.uv[i])} · ${uvCategory(H.uv[i])}`) : ''),
+      ptrend: () => (ptr[k] != null ? item('Pressure 3 h', `${fmtDelta(ptr[k])} ${U.pressure} · ${ptrLabel(ptrHpa[k])}`) : ''),
     };
     readout.innerHTML = `
       <div class="ro-time"><strong>${isNow ? 'Now' : `${fmtWeekday(t, tz)} ${fmtHour(t, tz)}`}</strong></div>

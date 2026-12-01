@@ -14,7 +14,7 @@ import { UNIT_PRESETS } from './format.js';
 
 const K = { version: 'wx.settingsVersion', units: 'wx.units', theme: 'wx.theme', layout: 'wx.layout' };
 
-export const SETTINGS_VERSION = 1;
+export const SETTINGS_VERSION = 2;
 
 /**
  * Upgrade steps, keyed by the version they upgrade *to*. Each receives the saved settings
@@ -22,7 +22,13 @@ export const SETTINGS_VERSION = 1;
  * Example for a new tile:
  *   2: (s) => { s.layout?.tiles.push({ id: 'dewpoint', visible: true }); return s; },
  */
-export const MIGRATIONS = {};
+export const MIGRATIONS = {
+  // 2: the "Pressure change (3 h)" graph was added; saved layouts get it, switched off.
+  2: (s) => {
+    if (s.layout?.graphs && !s.layout.graphs.some((g) => g.id === 'ptrend')) s.layout.graphs.push({ id: 'ptrend', visible: false });
+    return s;
+  },
+};
 
 /** Apply the steps after `from` up to `to`. Pure, so it can be tested with sample steps. */
 export function migrate(saved, from, to = SETTINGS_VERSION, steps = MIGRATIONS) {
@@ -55,7 +61,7 @@ export const SECTIONS = [['daily', '7-day forecast'], ['graph', 'Forecast graph'
 // Third value: shown by default. New graphs start switched off.
 export const GRAPHS = [
   ['temp', 'Temperature'], ['precip', 'Precipitation & clouds'], ['wind', 'Wind'], ['pressure', 'Pressure'],
-  ['humidity', 'Humidity', false], ['uv', 'UV index', false],
+  ['humidity', 'Humidity', false], ['uv', 'UV index', false], ['ptrend', 'Pressure change (3 h)', false],
 ];
 export const GRAPH_EXTRAS = [['feels', 'Feels like on the Temperature graph'], ['pop', 'Chance of precipitation on the Precipitation graph']];
 export const GRAPH_DAYS = [1, 2, 3, 5, 7, 10, 14];

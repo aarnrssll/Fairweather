@@ -9,12 +9,15 @@ last forecast it loaded.
 ## What it shows
 - **Current conditions:** temperature, feels-like, wind and gusts, humidity, barometric pressure with a
   rising/steady/falling trend, air quality, UV index, sunrise and sunset.
-- **Forecast graph:** up to 14 days (7 by default), hour by hour, in up to six panels on one time axis:
+- **Forecast graph:** up to 14 days (7 by default), hour by hour, in up to seven panels on one time axis:
   - temperature, with daily highs and lows and weather icons
   - precipitation (rain, showers, snow) with low, mid and high cloud cover
   - wind speed, gusts and direction arrows
   - barometric pressure
   - humidity, and UV index with its Low → Extreme bands (both optional)
+  - pressure change over the previous 3 hours (optional): blue bars when rising, red when falling, grey when
+    steady (within 1 hPa, the same rule as the pressure tile). A change of 6 hPa (0.18 inHg) or more in 3 hours
+    is labeled "fast"; fast falls often come before storms and wind
 
   Tap the graph to read every value for that hour; scroll sideways to see the whole week.
 - **Moon:** phase-accurate moon icons everywhere (flipped for the southern hemisphere), and a moon icon for each day in
@@ -34,14 +37,14 @@ last forecast it loaded.
     default).
   - Forecast graph: time period (1, 2, 3, 5, 7, 10 or 14 days; periods over 7 days use Open-Meteo, since
     NWS forecasts stop at 7 days), and show, hide and reorder the Temperature, Precipitation & clouds, Wind
-    and Pressure graphs, plus Humidity and UV index graphs (off by default). Extras (off by default): a
+    and Pressure graphs, plus Humidity, UV index and Pressure change (3 h) graphs (off by default). Extras (off by default): a
     feels-like line on the Temperature graph, and a chance-of-precipitation row on the Precipitation graph.
   - Condition tiles: show, hide and reorder Wind, Humidity, Pressure, Air quality, UV index and Sunrise & sunset.
   - Settings are saved on the phone; "Reset layout to default" restores the original layout.
   - About: app version, where the current conditions come from for the place you're viewing (a nearby
     NWS station, Open-Meteo's model, or the saved forecast when offline), and data credits.
 - **When Open-Meteo doesn't answer:** the app retries once, then (for US places) uses the National Weather Service
-  forecast instead, with a note saying so; pressure, cloud layers, UV and air quality are unavailable until
+  forecast instead, with a note saying so; pressure (and its graphs), cloud layers, UV and air quality are unavailable until
   Open-Meteo is back, and the app switches back automatically (it checks every 2 minutes). Outside the US it
   shows saved weather or "Couldn't reach the forecast service" ("No connection" only when the phone is offline).
 - **Works with no connection:** every forecast is saved on the phone, and your current location and

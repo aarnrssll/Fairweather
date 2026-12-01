@@ -23,6 +23,8 @@
   --series-press: #008a17;
   --series-humidity: #00b894;
   --series-uv: #6a4ce2;
+  --series-rise: #257de0;
+  --series-fall: #ec4647;
   --temp-line: #0f2233;
   --temp-fill-opacity: 0.6;
   --icon-cloud: #e1ebf4;
@@ -61,6 +63,8 @@
     --series-press: #0aac23;
     --series-humidity: #00a888;
     --series-uv: #9887ef;
+    --series-rise: #338ced;
+    --series-fall: #eb6263;
     --temp-line: #e6edf7;
     --temp-fill-opacity: 0.45;
     --icon-cloud: #2c3850;
@@ -91,6 +95,8 @@
   --series-press: #0aac23;
   --series-humidity: #00a888;
   --series-uv: #9887ef;
+  --series-rise: #338ced;
+  --series-fall: #eb6263;
   --temp-line: #e6edf7;
   --temp-fill-opacity: 0.45;
   --icon-cloud: #2c3850;
@@ -499,3 +505,12 @@ body.radar-full { overflow: hidden; }
   color: var(--text-primary); font-size: 14px; font-weight: 600; text-decoration: none;
 }
 .support-link svg { color: var(--accent); }
+
+/* Pressure change (3 h) graph */
+.mg-ptr-up { fill: var(--series-rise); }
+.mg-ptr-down { fill: var(--series-fall); }
+.mg-ptr-steady { fill: var(--axis); }
+.mg-steady-band { fill: var(--text-secondary); fill-opacity: 0.08; }
+.mg-zero { stroke: var(--axis); stroke-width: 1; shape-rendering: crispEdges; }
+.sw-rise { background: var(--series-rise); }
+.sw-fall { background: var(--series-fall); }
