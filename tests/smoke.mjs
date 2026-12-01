@@ -477,6 +477,30 @@ async function main() {
       check(ptr.readout.includes('Pressure 3 h') && ptr.readout.includes('hPa') && ptr.readout.includes(want),
         `tapping shows the signed change and its label (${ptr.readout.match(/Pressure 3 h.*$/)?.[0]})`);
       check((await graphTitles()).includes('Pressure change, 3 h') && (await text(page, '#graph')).includes('Pressure change, 3 h (hPa)'), 'its title follows the pressure unit (hPa)');
+      // Scale with big changes, in both units: a deep storm (pressure swinging ±20 hPa in 3 hours)
+      const big = await page.evaluate(async () => {
+        const { renderMeteogram } = await import('./js/meteogram.js');
+        const v = window.__wx.state.view;
+        const out = {};
+        for (const [name, amp] of [['calm', 0.5], ['storm', 20]]) {
+          const model = { ...v, hourly: { ...v.hourly, pressure: v.hourly.pressure.map((_, i) => 1000 + amp * Math.sin(i / 3)) } };
+          for (const pressure of ['inHg', 'hPa']) {
+            const div = document.createElement('div');
+            document.body.append(div);
+            renderMeteogram(div, model, { ...window.__wx.state.units, pressure }, { panels: ['ptrend'], days: 3 });
+            const ys = [...div.querySelectorAll('.mg-tick')].map((t) => Number(t.getAttribute('y'))).sort((a, b) => a - b);
+            out[`${name} ${pressure}`] = {
+              labels: [...div.querySelectorAll('.mg-tick')].map((t) => t.textContent).join(' '),
+              n: ys.length, gap: Math.min(...ys.slice(1).map((y, i) => y - ys[i])),
+            };
+            div.remove();
+          }
+        }
+        return out;
+      });
+      for (const [k, r] of Object.entries(big)) {
+        check(r.n >= 3 && r.n <= 5 && r.gap >= 14, `${k}: the Pressure change scale has at most 5 well-spaced labels (${r.labels}; ${r.gap.toFixed(0)} px apart)`);
+      }
       await page.click('#graphs-list label:has(input[data-id="ptrend"])');
       check(!(await page.locator('#graph .mg-readout').innerText()).includes('Pressure 3 h'), 'its readout entry goes away when the graph is off');
       await shot(page, 'settings');

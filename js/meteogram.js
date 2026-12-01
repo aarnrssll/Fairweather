@@ -213,8 +213,12 @@ export function renderMeteogram(root, model, units, { now = Date.now(), panels: 
   const ptr = ptrHpa.map((v) => (v == null ? null : toUnit(v)));
   const STEADY_HPA = 1; // same threshold as the Rising/Steady/Falling label on the pressure tile
   const FAST_HPA = 6; // the usual "rising/falling rapidly" mark
-  const rStep = inHg ? (Math.max(0, ...ptr.map((v) => Math.abs(v ?? 0))) > 0.3 ? 0.2 : 0.1) : (Math.max(0, ...ptr.map((v) => Math.abs(v ?? 0))) > 9 ? 6 : 3);
-  const rLim = Math.max(rStep, Math.ceil((Math.max(0, ...ptr.map((v) => Math.abs(v ?? 0))) * 1.1) / rStep) * rStep);
+  // Scale: symmetric, at least ±0.1 inHg / ±3 hPa, and never more than 2 labels each side of zero
+  // (the panel is short), so bigger changes get a bigger step rather than more labels.
+  const ptrMax = Math.max(0, ...ptr.map((v) => Math.abs(v ?? 0))) * 1.1;
+  const steps = inHg ? [0.1, 0.2, 0.3, 0.5, 1, 2] : [3, 6, 10, 15, 30, 60];
+  const rStep = steps.find((s) => ptrMax <= 2 * s) ?? steps.at(-1);
+  const rLim = Math.max(1, Math.ceil(ptrMax / rStep - 1e-9)) * rStep;
   const rTicks = [];
   for (let v = -rLim; v <= rLim + rStep / 1e6; v += rStep) rTicks.push(Math.round(v / rStep) * rStep);
   const yR = (v) => (pR.plotTop + pR.bottom) / 2 - (v / rLim) * ((pR.bottom - pR.plotTop) / 2);
