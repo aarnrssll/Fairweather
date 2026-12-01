@@ -445,6 +445,40 @@ async function main() {
       await page.click('#graph-extras label:has(input[data-extra="pop"])');
       await page.click('#graphs-list label:has(input[data-id="humidity"])');
       await page.click('#graphs-list label:has(input[data-id="uv"])');
+      // Pressure change (3 h)
+      check(!(await graphTitles()).includes('Pressure change'), 'the Pressure change graph starts switched off');
+      await page.click('#graphs-list label:has(input[data-id="ptrend"])');
+      check((await graphTitles()).includes('Pressure change, 3 h'), `the Pressure change graph can be turned on (${await graphTitles()})`);
+      const ptr = await page.evaluate(() => {
+        const m = window.__wx.state.view;
+        const P = m.hourly.pressure;
+        const start = m.daily[m.todayIdx].date;
+        const i0 = m.hourly.time.findIndex((t) => t >= start);
+        const bars = [...document.querySelectorAll('#graph .mg-ptr')];
+        const wrong = bars.filter((b) => {
+          const k = Number(b.dataset.k);
+          const d = P[i0 + k] - P[i0 + k - 3];
+          const want = Math.abs(d) < 1 ? 'mg-ptr-steady' : d > 0 ? 'mg-ptr-up' : 'mg-ptr-down';
+          return !b.classList.contains(want);
+        }).length;
+        const ks = bars.map((b) => Number(b.dataset.k));
+        const k = ks.find((x) => Math.abs(P[i0 + x] - P[i0 + x - 3]) >= 1) ?? ks[0];
+        window.__wx.state.graph.select(k);
+        const d = P[i0 + k] - P[i0 + k - 3];
+        return {
+          bars: bars.length, wrong, d,
+          up: bars.filter((b) => b.classList.contains('mg-ptr-up')).length,
+          down: bars.filter((b) => b.classList.contains('mg-ptr-down')).length,
+          readout: document.querySelector('#graph .mg-readout').textContent.replace(/\s+/g, ' '),
+        };
+      });
+      check(ptr.bars > 0 && ptr.wrong === 0, `each bar matches the 3-hour change in the data (${ptr.bars} bars: ${ptr.up} rising, ${ptr.down} falling)`);
+      const want = (Math.abs(ptr.d) < 1 ? 'Steady' : ptr.d > 0 ? 'Rising' : 'Falling');
+      check(ptr.readout.includes('Pressure 3 h') && ptr.readout.includes('hPa') && ptr.readout.includes(want),
+        `tapping shows the signed change and its label (${ptr.readout.match(/Pressure 3 h.*$/)?.[0]})`);
+      check((await graphTitles()).includes('Pressure change, 3 h') && (await text(page, '#graph')).includes('Pressure change, 3 h (hPa)'), 'its title follows the pressure unit (hPa)');
+      await page.click('#graphs-list label:has(input[data-id="ptrend"])');
+      check(!(await page.locator('#graph .mg-readout').innerText()).includes('Pressure 3 h'), 'its readout entry goes away when the graph is off');
       await shot(page, 'settings');
       await page.click('#settings-done');
       // Settings are remembered
@@ -480,7 +514,15 @@ async function main() {
     // 2. Non-US place
     console.log('Non-US place (Open-Meteo only)');
     {
-      const { page, errors, context } = await newPage(browser, { seed: { 'wx.last': { type: 'place', place: LONDON }, 'wx.units': { temp: 'C', wind: 'kmh', precip: 'mm', pressure: 'hPa' } } });
+      const { page, errors, context } = await newPage(browser, { seed: { 'wx.last': { type: 'place', place: LONDON }, 'wx.units': { temp: 'C', wind: 'kmh', precip: 'mm', pressure: 'hPa' },
+        // Saved by the previous version (settings version 1), before the Pressure change graph existed
+        'wx.settingsVersion': 1,
+        'wx.layout': {
+          sections: [{ id: 'daily', visible: true }, { id: 'graph', visible: true }, { id: 'radar', visible: true }],
+          tiles: [{ id: 'wind', visible: true }, { id: 'humidity', visible: false }, { id: 'pressure', visible: true }, { id: 'aqi', visible: true }, { id: 'uv', visible: true }, { id: 'sun', visible: true }],
+          graphs: [{ id: 'temp', visible: true }, { id: 'precip', visible: true }, { id: 'wind', visible: true }, { id: 'pressure', visible: true }, { id: 'humidity', visible: false }, { id: 'uv', visible: false }],
+          graphDays: 3, graphExtras: { feels: false, pop: false },
+        } } });
       await page.goto(BASE);
       await loaded(page);
       await page.waitForFunction(() => window.__wx.state.model);
@@ -489,6 +531,10 @@ async function main() {
       check((await about(page)).includes('Model estimate (Open-Meteo)'), 'current conditions from Open-Meteo (shown in About)');
       check(!(await text(page, '.foot')).includes('unavailable'), 'no "NWS unavailable" note outside the US');
       check(await page.locator('.mg-title').count() === 4, 'graph still has 4 panels');
+      const up = await page.evaluate(() => ({ v: JSON.parse(localStorage.getItem('wx.settingsVersion')), l: JSON.parse(localStorage.getItem('wx.layout')) }));
+      check(up.v === 2 && up.l.graphs.at(-1).id === 'ptrend' && up.l.graphs.at(-1).visible === false && up.l.graphs.length === 7
+        && up.l.graphDays === 3 && up.l.tiles[1].visible === false,
+        'settings saved by the previous version are upgraded: the new graph is listed (off) and everything else is kept');
       await page.waitForFunction(() => !document.querySelector('.radar-play')?.disabled);
       check((await text(page, '.leaflet-control-attribution')).includes('RainViewer'), 'radar uses RainViewer outside the US, with credit');
       check(errors.length === 0, 'no page errors');
@@ -715,7 +761,14 @@ async function main() {
 
       // US place: the NWS backup takes over, then Open-Meteo comes back
       const omDown = { value: 'network' };
-      const { page, errors, context } = await newPage(browser, { seed: { 'wx.last': { type: 'place', place: GEORGETOWN } }, omDown, nearStation: true, alert: true });
+      const { page, errors, context } = await newPage(browser, { seed: { 'wx.last': { type: 'place', place: GEORGETOWN },
+        // Pressure change graph switched on: it should still be left out, since NWS has no pressure
+        'wx.layout': {
+          sections: [{ id: 'daily', visible: true }, { id: 'graph', visible: true }, { id: 'radar', visible: true }],
+          tiles: ['wind', 'humidity', 'pressure', 'aqi', 'uv', 'sun'].map((id) => ({ id, visible: true })),
+          graphs: ['temp', 'precip', 'wind', 'pressure', 'ptrend'].map((id) => ({ id, visible: true })),
+          graphDays: 7, graphExtras: { feels: false, pop: false },
+        } }, omDown, nearStation: true, alert: true });
       await page.goto(BASE);
       await loaded(page);
       await page.waitForFunction(() => window.__wx.state.model && !window.__wx.state.loading);
@@ -728,7 +781,7 @@ async function main() {
       check((await text(page, '.foot')).includes('National Weather Service forecast') && !(await page.locator('#content').innerText()).includes('No connection'),
         'the footer explains the backup, and nothing says "No connection"');
       const titles = await page.$$eval('#graph .mg-title', (els) => els.map((e) => e.firstChild.textContent.split(' (')[0].trim()).join(','));
-      check(titles === 'Temperature,Precip,Wind', `the graph keeps what NWS provides and leaves out pressure (${titles})`);
+      check(titles === 'Temperature,Precip,Wind', `the graph keeps what NWS provides and leaves out pressure and pressure change (${titles})`);
       const cloudRows = await page.$$eval('#graph .mg-cloud-label', (els) => els.map((e) => e.textContent).join(','));
       check(cloudRows === 'Cloud' && await page.locator('#graph .mg-cloud').count() > 0, `clouds show as one "Cloud" row (${cloudRows})`);
       check(await page.locator('.day').count() === 7 && /^-?\d+°$/.test(await text(page, '.now-temp')), '7-day list and current temperature are shown');
@@ -743,7 +796,8 @@ async function main() {
       await page.evaluate(() => window.__wx.refresh());
       await page.waitForFunction(() => window.__wx.state.model && !window.__wx.state.model.backup && !window.__wx.state.loading, null, { timeout: 10000 }).catch(() => {});
       check(await page.evaluate(() => !window.__wx.state.model.backup) && !(await text(page, '.foot')).includes('National Weather Service forecast')
-        && (await page.$$eval('#graph .mg-title', (els) => els.length)) === 4, 'when Open-Meteo answers again, the full forecast comes back');
+        && (await page.$$eval('#graph .mg-title', (els) => els.length)) === 5 && (await text(page, '#graph')).includes('Pressure change, 3 h'),
+        'when Open-Meteo answers again, the full forecast comes back (with pressure and pressure change)');
       const real = errors.filter((e) => !/Failed to load resource/.test(e));
       check(real.length === 0, `no page errors${real.length ? `: ${real.join(' | ')}` : ''}`);
       await context.close();
