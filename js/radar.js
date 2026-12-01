@@ -3,6 +3,7 @@
 // The inline map is fixed in place so the page scrolls normally; "Full screen" makes it draggable.
 
 import { fmtTime, timeAgo } from './format.js';
+import { ICON } from './icons.js';
 
 const CONUS = { s: 24, n: 50, w: -125.5, e: -66 };
 const NOAA_WMS = 'https://opengeo.ncep.noaa.gov/geoserver/conus/conus_bref_qcd/ows';
@@ -16,8 +17,8 @@ const OPACITY = 0.8;
 const ICONS = {
   play: '<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M8 5v14l11-7z" fill="currentColor"/></svg>',
   pause: '<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M7 5h4v14H7zM13 5h4v14h-4z" fill="currentColor"/></svg>',
-  expand: '<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>',
-  close: '<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>',
+  expand: ICON.expand,
+  close: ICON.close,
 };
 
 let inst = null;

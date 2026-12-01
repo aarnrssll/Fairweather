@@ -39,6 +39,7 @@ const state = {
   loading: false,
   seq: 0,
   graph: null,
+  graphFull: false, // forecast graph shown full screen
 };
 
 const sheet = createLocationsSheet({
@@ -226,9 +227,13 @@ function render() {
       <h2 id="radar-h">Radar</h2>
       <div id="radar"></div>
     </section>`,
-    graph: () => `<section class="card graph-card" data-section="graph" aria-labelledby="graph-h">
-      <h2 id="graph-h">Forecast graph</h2>
+    graph: () => `<section class="card graph-card${state.graphFull ? ' is-full' : ''}" data-section="graph" aria-labelledby="graph-h">
+      <div class="card-head">
+        <h2 id="graph-h">Forecast graph</h2>
+        <button class="icon-btn graph-expand" type="button"></button>
+      </div>
       <div id="graph"></div>
+      <p class="graph-hint">Turn your phone sideways for a wider view (Portrait Orientation Lock must be off).</p>
     </section>`,
     daily: () => `<section class="card" data-section="daily" aria-labelledby="daily-h">
       <h2 id="daily-h">7-day forecast</h2>
@@ -241,7 +246,13 @@ function render() {
     <section class="card now" aria-label="Current conditions">${nowHtml(m, { units: state.units, tiles: state.layout.tiles })}</section>
     ${shown.map((id) => sectionHtml[id]()).join('')}
     <footer class="foot">${footerHtml(m)}</footer>`;
-  if (shown.includes('graph')) drawGraph();
+  if (shown.includes('graph')) {
+    main.querySelector('.graph-expand').addEventListener('click', () => setGraphFull(!state.graphFull));
+    setGraphFull(state.graphFull, { redraw: false });
+    drawGraph();
+  } else {
+    setGraphFull(false, { redraw: false });
+  }
   if (shown.includes('radar')) state.radar = mountRadar(document.getElementById('radar'), m.place, m.timezone);
   else { destroyRadar(); state.radar = null; }
   bindAlerts(main, () => state.view);
@@ -251,18 +262,52 @@ function render() {
 function drawGraph() {
   const el = document.getElementById('graph');
   if (!el || !state.model) return;
-  const prevScroll = el.querySelector('.mg-scroll')?.scrollLeft;
+  // Keep the hour in view and the selected hour across redraws (the width of an hour changes on rotation).
+  const prev = el.querySelector('.mg-scroll') && state.graph?.pxPerHour
+    ? { hour: el.querySelector('.mg-scroll').scrollLeft / state.graph.pxPerHour, selected: state.graph.selected }
+    : null;
   const H = state.model.hourly;
   const has = (arr) => !!arr?.some((v) => v != null);
   // Leave out graphs with no data (e.g. pressure and UV while the backup forecast is showing).
   const hasData = { pressure: has(H.pressure), ptrend: has(H.pressure), uv: has(H.uv), humidity: has(H.humidity) };
-  state.graph = renderMeteogram(el, forNow(state.model), state.units, {
+  const draw = (fitHeight) => renderMeteogram(el, forNow(state.model), state.units, {
     panels: state.layout.graphs.filter((x) => x.visible && hasData[x.id] !== false).map((x) => x.id),
     days: state.layout.graphDays,
     extras: state.layout.graphExtras,
+    fitHeight,
   });
-  if (prevScroll != null) el.querySelector('.mg-scroll').scrollLeft = prevScroll;
+  // Full screen: fill the space under the readout (measured after a first draw, since its height varies).
+  const readoutH = () => el.querySelector('.mg-readout')?.offsetHeight ?? 0;
+  if (state.graphFull) {
+    const guess = 66;
+    state.graph = draw(el.clientHeight - guess);
+    if (Math.abs(readoutH() - guess) > 2) state.graph = draw(el.clientHeight - readoutH());
+  } else {
+    state.graph = draw(null);
+  }
+  if (prev) {
+    if (prev.selected != null && prev.selected < state.graph.hours) state.graph.select(prev.selected);
+    const sc = el.querySelector('.mg-scroll');
+    if (sc) sc.scrollLeft = prev.hour * state.graph.pxPerHour;
+  }
 }
+
+// ---- Full-screen graph (follows the phone's rotation) ----
+function setGraphFull(on, { redraw = true } = {}) {
+  state.graphFull = on;
+  document.body.classList.toggle('graph-full', on);
+  const card = document.querySelector('.graph-card');
+  if (!card) return;
+  card.classList.toggle('is-full', on);
+  const btn = card.querySelector('.graph-expand');
+  btn.innerHTML = on ? ICON.close : ICON.expand;
+  btn.setAttribute('aria-label', on ? 'Close full screen graph' : 'Full screen graph');
+  if (redraw) {
+    drawGraph();
+    if (!on) card.scrollIntoView({ block: 'nearest' });
+  }
+}
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && state.graphFull) setGraphFull(false); });
 
 function renderHeader() {
   const sel = state.selection;
@@ -396,10 +441,15 @@ window.addEventListener('online', () => { if (state.offline) refresh(); });
 
 let resizeTimer;
 let lastWidth = window.innerWidth;
+let lastHeight = window.innerHeight;
 window.addEventListener('resize', () => {
   clearTimeout(resizeTimer);
   resizeTimer = setTimeout(() => {
-    if (window.innerWidth !== lastWidth) { lastWidth = window.innerWidth; drawGraph(); }
+    // Redraw on a width change (rotation); in full screen also on a height change, since panels fit the height.
+    const changed = window.innerWidth !== lastWidth || (state.graphFull && window.innerHeight !== lastHeight);
+    lastWidth = window.innerWidth;
+    lastHeight = window.innerHeight;
+    if (changed) drawGraph();
   }, 150);
 });
 

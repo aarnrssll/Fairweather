@@ -2,7 +2,8 @@
 // Turned off while a sheet is open or the radar is full screen.
 
 const ptr = () => document.getElementById('ptr');
-const blocked = () => document.body.classList.contains('sheet-open') || document.body.classList.contains('radar-full');
+const blocked = () => document.body.classList.contains('sheet-open') || document.body.classList.contains('radar-full')
+  || document.body.classList.contains('graph-full');
 
 /**
  * onSwipe(dir): dir is 1 for the next place, -1 for the previous one.

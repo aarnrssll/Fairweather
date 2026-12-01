@@ -915,6 +915,74 @@ async function main() {
       }
     }
 
+    // Full-screen graph, following the phone's rotation
+    console.log('Full-screen graph');
+    {
+      const { page, errors, context } = await newPage(browser, { seed: { 'wx.last': { type: 'place', place: GEORGETOWN }, 'wx.favorites': [GEORGETOWN, LONDON] } });
+      await page.goto(BASE);
+      await loaded(page);
+      const g = () => page.evaluate(() => {
+        const el = document.getElementById('graph');
+        const card = document.querySelector('.graph-card').getBoundingClientRect();
+        const hint = document.querySelector('.graph-hint');
+        const sc = el.querySelector('.mg-scroll');
+        const st = window.__wx.state.graph;
+        return {
+          full: document.querySelector('.graph-card').classList.contains('is-full') && document.body.classList.contains('graph-full'),
+          covers: Math.round(card.left) === 0 && Math.round(card.top) === 0 && Math.round(card.width) === innerWidth && Math.round(card.height) === innerHeight,
+          fit: st.fit, pxh: st.pxPerHour, selected: st.selected,
+          hoursAcross: sc.clientWidth / st.pxPerHour, firstHour: sc.scrollLeft / st.pxPerHour,
+          mgH: el.querySelector('.mg').offsetHeight, scrolls: el.scrollHeight > el.clientHeight + 1,
+          fills: Math.abs(el.scrollHeight - el.clientHeight) <= 2,
+          hint: !!hint && getComputedStyle(hint).display !== 'none',
+          label: document.querySelector('.graph-expand').getAttribute('aria-label'),
+        };
+      });
+      const inline = await g();
+      check(!inline.full && inline.fit === 1 && !inline.hint && inline.label === 'Full screen graph', 'the graph starts on the main screen at its normal size, with a Full screen button');
+      await page.click('.graph-expand');
+      const port = await g();
+      check(port.full && port.covers && port.label === 'Close full screen graph', 'the button opens the graph full screen, covering the page');
+      check(port.fills && port.fit !== 1 && port.hint, `in portrait the panels are fitted to the screen height (×${port.fit.toFixed(2)}), with a hint to turn the phone`);
+      // Pick an hour and scroll a bit, then "rotate"
+      await page.evaluate(() => { window.__wx.state.graph.select(30); document.querySelector('#graph .mg-scroll').scrollLeft = 20 * window.__wx.state.graph.pxPerHour; });
+      const before = await g();
+      await page.setViewportSize({ width: 844, height: 390 });
+      await page.waitForFunction((pxh) => window.__wx.state.graph.pxPerHour !== pxh, before.pxh, { timeout: 5000 }).catch(() => {});
+      const land = await g();
+      check(land.full && land.covers, 'turned sideways, it stays full screen');
+      check(Math.round(land.hoursAcross) >= 66 && Math.round(land.hoursAcross) <= 72, `turned sideways, the graph redraws wider (${Math.round(before.hoursAcross)} → ${Math.round(land.hoursAcross)} hours across)`);
+      check(land.fit < port.fit && land.fit >= 0.6 && land.scrolls && !land.hint, `turned sideways, panels shrink (×${land.fit.toFixed(2)}) and scroll up and down for the rest; the hint is hidden`);
+      check(land.selected === 30 && Math.abs(land.firstHour - before.firstHour) < 1, `the selected hour and the part in view are kept (hour ${land.selected}, from hour ${land.firstHour.toFixed(1)})`);
+      await shot(page, 'graph-full-landscape');
+      await page.setViewportSize({ width: 390, height: 664 });
+      await page.waitForFunction((pxh) => window.__wx.state.graph.pxPerHour !== pxh, land.pxh, { timeout: 5000 }).catch(() => {});
+      check(Math.abs((await g()).fit - port.fit) < 0.01, 'turned back upright, it fits the portrait screen again');
+      // No place swiping or refresh pulls while full screen; a background refresh keeps it open
+      const placeBefore = await text(page, '.loc-name');
+      await page.evaluate(() => {
+        const el = document.querySelector('.graph-card .mg-readout');
+        const mk = (x) => new Touch({ identifier: 4, target: el, clientX: x, clientY: 200 });
+        el.dispatchEvent(new TouchEvent('touchstart', { touches: [mk(300)], bubbles: true }));
+        el.dispatchEvent(new TouchEvent('touchmove', { touches: [mk(100)], bubbles: true }));
+        el.dispatchEvent(new TouchEvent('touchend', { touches: [], changedTouches: [mk(100)], bubbles: true }));
+      });
+      await page.waitForTimeout(200);
+      check((await text(page, '.loc-name')) === placeBefore, 'swiping in the full-screen graph doesn’t switch places');
+      await page.evaluate(() => window.__wx.refresh());
+      await page.waitForFunction(() => !window.__wx.state.loading);
+      check((await g()).full, 'a refresh while open keeps the graph full screen');
+      await shot(page, 'graph-full');
+      await page.keyboard.press('Escape');
+      const closed = await g();
+      check(!closed.full && closed.fit === 1 && closed.mgH === inline.mgH, 'Escape closes it, and the main-screen graph is back to its normal size');
+      await page.click('.graph-expand');
+      await page.click('.graph-expand');
+      check(!(await g()).full, 'the ✕ button closes it too');
+      check(errors.length === 0, `no page errors${errors.length ? `: ${errors.join(' | ')}` : ''}`);
+      await context.close();
+    }
+
     // 7. Dark mode screenshot + manifest/icons
     console.log('Dark mode, manifest, icons');
     {
