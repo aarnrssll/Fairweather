@@ -326,6 +326,23 @@ async function main() {
       await shot(page, 'radar-full');
       await page.keyboard.press('Escape');
       check(await page.locator('.radar.is-full').count() === 0, 'Escape closes full-screen radar');
+      // Memory on iPhone: never more than two radar layers, and zooming pauses the loop
+      await page.click('.radar-play');
+      await page.waitForTimeout(1600);
+      const during = await page.evaluate(() => window.__wx.state.radar.radarLayerCount);
+      check(during <= 2, `while the loop plays, at most 2 radar layers are on the map (${during})`);
+      const zoomed = await page.evaluate(async () => {
+        const r = window.__wx.state.radar;
+        for (const z of [8, 9, 10, 9, 8, 7]) { r.map.setZoom(z, { animate: false }); await new Promise((res) => setTimeout(res, 60)); }
+        await new Promise((res) => setTimeout(res, 400));
+        return {
+          playing: r.playing, layers: r.radarLayerCount,
+          imgs: document.querySelectorAll('.leaflet-radar-pane img').length, maxZoom: r.map.getMaxZoom(),
+        };
+      });
+      check(!zoomed.playing && zoomed.layers === 1 && zoomed.imgs < 40,
+        `rapid zooming pauses the loop and keeps one radar layer (${zoomed.layers} layer, ${zoomed.imgs} images)`);
+      check(zoomed.maxZoom === 10, `radar zoom is capped at 10 (${zoomed.maxZoom})`);
       await page.evaluate(() => { window.__radarNode = document.querySelector('.radar'); });
       // ---- Settings: units per measurement ----
       await page.click('#settings-btn');

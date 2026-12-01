@@ -242,8 +242,8 @@ function render() {
     ${shown.map((id) => sectionHtml[id]()).join('')}
     <footer class="foot">${footerHtml(m)}</footer>`;
   if (shown.includes('graph')) drawGraph();
-  if (shown.includes('radar')) mountRadar(document.getElementById('radar'), m.place, m.timezone);
-  else destroyRadar();
+  if (shown.includes('radar')) state.radar = mountRadar(document.getElementById('radar'), m.place, m.timezone);
+  else { destroyRadar(); state.radar = null; }
   bindAlerts(main, () => state.view);
   bindDaily(main);
 }

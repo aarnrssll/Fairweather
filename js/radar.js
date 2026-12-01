@@ -82,7 +82,7 @@ function createRadar(el, place, tz, id) {
     center: [place.lat, place.lon],
     zoom: 7,
     minZoom: 3,
-    maxZoom: 11,
+    maxZoom: 10, // radar has no extra detail beyond this; more zoom only costs memory
     zoomControl: true,
     attributionControl: true,
     dragging: false,
@@ -103,6 +103,8 @@ function createRadar(el, place, tz, id) {
   // darkened with a CSS filter (.radar-base), which leaves the radar colors untouched.
   L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
     maxZoom: 19,
+    keepBuffer: 1,
+    updateWhenZooming: false,
     className: 'radar-base',
     attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
   }).addTo(map);
@@ -118,40 +120,76 @@ function createRadar(el, place, tz, id) {
   }).addTo(map);
 
   // ---- Frames ----
+  // Memory matters on iPhone: at most two radar layers are ever on the map, the frame being
+  // shown and (while playing) the next one loading in the background. Others are removed so
+  // their images can be freed.
   let frames = []; // { time, make() }
-  const layers = [];
   let index = 0;
   let playing = false;
   let timer = null;
+  let shown = null; // { i, layer }
+  let preloaded = null; // { i, layer, ready }
 
-  function layerAt(i) {
-    if (!layers[i]) {
-      layers[i] = frames[i].make();
-      layers[i].setOpacity(0);
-      layers[i].addTo(map);
-    }
-    return layers[i];
+  function addLayer(i) {
+    const layer = frames[i].make();
+    layer.setOpacity(0);
+    layer.addTo(map);
+    return layer;
+  }
+
+  function dropPreloaded() {
+    preloaded?.layer.remove();
+    preloaded = null;
   }
 
   function show(i) {
     index = i;
-    layerAt(i).setOpacity(OPACITY);
-    layers.forEach((ly, k) => { if (ly && k !== i) ly.setOpacity(0); });
+    let layer;
+    if (preloaded?.i === i) { layer = preloaded.layer; preloaded = null; }
+    else if (shown?.i === i) layer = shown.layer;
+    else layer = addLayer(i);
+    layer.setOpacity(OPACITY);
+    if (shown && shown.layer !== layer) shown.layer.remove();
+    shown = { i, layer };
+    if (preloaded && preloaded.i === i) preloaded = null;
     slider.value = String(i);
     const t = frames[i].time;
     const latest = i === frames.length - 1;
     timeEl.textContent = `${fmtTime(t, api.tz)}${latest ? ' · latest' : ` · ${timeAgo(t)}`}`;
   }
 
+  /** Start loading frame i in the background (hidden), replacing any earlier preload. */
+  function preload(i) {
+    if (preloaded?.i === i || shown?.i === i) return;
+    dropPreloaded();
+    const layer = addLayer(i);
+    const p = { i, layer, ready: false };
+    layer.once('load', () => { p.ready = true; });
+    preloaded = p;
+  }
+
   function step() {
     const next = (index + 1) % frames.length;
-    show(next);
-    timer = setTimeout(step, next === frames.length - 1 ? HOLD_MS : FRAME_MS);
+    let done = false;
+    const go = () => {
+      if (done || !playing) return;
+      done = true;
+      show(next);
+      preload((next + 1) % frames.length);
+      timer = setTimeout(step, next === frames.length - 1 ? HOLD_MS : FRAME_MS);
+    };
+    // Wait for the next frame's images (up to 1.5 s) so the loop doesn't flash empty frames.
+    if (preloaded?.i === next && !preloaded.ready) {
+      preloaded.layer.once('load', go);
+      timer = setTimeout(go, 1500);
+    } else {
+      go();
+    }
   }
   function play() {
     if (!frames.length) return;
     playing = true;
-    frames.forEach((_, i) => layerAt(i)); // start loading every frame
+    preload((index + 1) % frames.length);
     playBtn.innerHTML = ICONS.pause;
     playBtn.setAttribute('aria-label', 'Pause radar loop');
     clearTimeout(timer);
@@ -160,9 +198,13 @@ function createRadar(el, place, tz, id) {
   function pause() {
     playing = false;
     clearTimeout(timer);
+    dropPreloaded();
     playBtn.innerHTML = ICONS.play;
     playBtn.setAttribute('aria-label', 'Play radar loop');
   }
+
+  // Zooming reloads every radar layer on the map, so pause the loop and keep just the shown frame.
+  map.on('zoomstart', () => { if (playing) pause(); else dropPreloaded(); });
 
   playBtn.addEventListener('click', () => (playing ? pause() : play()));
   slider.addEventListener('input', () => { pause(); show(Number(slider.value)); });
@@ -213,6 +255,8 @@ function createRadar(el, place, tz, id) {
     map,
     get frames() { return frames; },
     get index() { return index; },
+    /** Radar layers currently on the map (at most 2). */
+    get radarLayerCount() { let n = 0; map.eachLayer((l) => { if (l.options?.pane === 'radar') n++; }); return n; },
     get playing() { return playing; },
     play, pause, show, setFull,
     destroy() {
@@ -278,7 +322,9 @@ async function noaaFrames() {
       transparent: true,
       version: '1.3.0',
       time: new Date(time).toISOString(),
-      tileSize: 512,
+      tileSize: 256, // smaller images: much less memory per zoom step on iPhone
+      keepBuffer: 1,
+      updateWhenZooming: false,
       pane: 'radar',
       attribution: 'Radar: <a href="https://www.weather.gov/">NOAA/NWS</a>',
     }),
@@ -293,7 +339,9 @@ async function rainviewerFrames() {
     time: f.time * 1000,
     make: () => window.L.tileLayer(`${data.host}${f.path}/256/{z}/{x}/{y}/2/1_1.png`, {
       maxNativeZoom: 7,
-      maxZoom: 11,
+      maxZoom: 10,
+      keepBuffer: 1,
+      updateWhenZooming: false,
       pane: 'radar',
       attribution: 'Radar: <a href="https://www.rainviewer.com/">RainViewer</a>',
     }),
