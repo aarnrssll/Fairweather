@@ -45,6 +45,9 @@ last forecast it loaded.
   shows the saved weather with a "No connection · showing weather saved X ago" note. If the saved reading
   is old, current conditions switch to the saved forecast for the current hour. The radar needs a connection.
 
+- **Support:** a "Support Fairweather" link at the bottom of the main screen opens the Ko-fi page
+  (https://ko-fi.com/H0F32BLQ93). The app stays free; tips are optional.
+
 ## Data sources (all free, no API keys)
 | Source | Used for |
 |---|---|

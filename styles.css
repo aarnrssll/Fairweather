@@ -490,3 +490,12 @@ body.radar-full { overflow: hidden; }
 .install-steps li { margin-bottom: 10px; }
 .inline-glyph { vertical-align: -3px; color: var(--accent); }
 .install-note { color: var(--text-secondary); font-size: 14px; margin: 0; }
+
+/* Support link (Ko-fi) at the bottom of the main screen */
+.foot-support { margin-top: 14px !important; }
+.support-link {
+  display: inline-flex; align-items: center; gap: 6px; min-height: 40px; padding: 0 16px;
+  border-radius: 20px; border: 1px solid var(--border); background: var(--surface-1);
+  color: var(--text-primary); font-size: 14px; font-weight: 600; text-decoration: none;
+}
+.support-link svg { color: var(--accent); }
