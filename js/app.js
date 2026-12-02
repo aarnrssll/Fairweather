@@ -485,6 +485,8 @@ function start() {
   }
 }
 start();
+// The graph's axis column is sized to its labels; measure again once the web fonts have loaded.
+document.fonts?.ready.then(() => { if (state.model) drawGraph(); });
 
 watchForUpdates();
 

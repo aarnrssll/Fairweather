@@ -10,7 +10,9 @@ import {
 import { weatherIconGroup } from './icons.js';
 import { moonFor } from './moon.js';
 
-const AXIS_W = 46;
+const AXIS_MIN = 20; // the axis column is as wide as its widest label (measured), within these bounds
+const AXIS_MAX = 56;
+const AXIS_GAP = 4; // space between the labels and the plot
 const HEADER_H = 40;
 const TITLE_H = 20;
 const BOTTOM_H = 24;
@@ -65,6 +67,17 @@ function niceDomain(min, max, target, { floorZero = false, minRange = 0 } = {}) 
   const ticks = [];
   for (let v = lo; v <= hi + step / 1e6; v += step) ticks.push(Math.round(v / step) * step);
   return { lo, hi: hi === lo ? lo + step : hi, ticks, step };
+}
+
+// Axis label fonts (match .mg-tick and .mg-cloud-label in styles.css), for measuring label widths.
+const NUM_FONT = '500 12px "Barlow Condensed", "Barlow", system-ui, sans-serif';
+const LABEL_FONT = '500 9.5px "Barlow", system-ui, sans-serif';
+let measureCtx = null;
+function textWidth(text, font) {
+  measureCtx ||= document.createElement('canvas').getContext('2d');
+  if (!measureCtx) return text.length * 6.5;
+  measureCtx.font = font;
+  return measureCtx.measureText(text).width;
 }
 
 function linePath(xs, ys) {
@@ -124,13 +137,9 @@ export function renderMeteogram(root, model, units, { now = Date.now(), panels: 
   const t0 = H.time[i0];
 
   const containerW = Math.max(300, root.clientWidth || 360);
-  const visibleW = containerW - AXIS_W;
   // About 2 days per screen on a phone in portrait, more when wider; a short period fits on one screen.
   const hoursVisible = Math.min(containerW < 600 ? 48 : containerW < 900 ? 72 : 120, Math.max(N - 1, 1));
-  const pxh = Math.max(4, visibleW / hoursVisible);
-  const W = Math.ceil((N - 1) * pxh) + 1; // hour k sits at k * pxh, so the last hour is at (N - 1) * pxh
-  const x = (t) => ((t - t0) / HOUR) * pxh;
-  const xi = (k) => k * pxh; // position of hour k (k is the index within the window)
+  // The horizontal scale (pxh, W, x) is set once the axis labels are known, since the axis column is sized to them.
 
   // ---- Panel layout ----
   // Cloud cover comes in three layers (Open-Meteo) or as one total (NWS backup).
@@ -184,7 +193,7 @@ export function renderMeteogram(root, model, units, { now = Date.now(), panels: 
   const totalH = L.totalH;
   if (!panels.length) {
     root.innerHTML = '<p class="mg-empty">All graphs are turned off. You can turn them on in Settings.</p>';
-    return { select() {}, selected: 0, pxPerHour: pxh, hours: N, destroy() { root.innerHTML = ''; } };
+    return { select() {}, selected: 0, pxPerHour: containerW / hoursVisible, hours: N, destroy() { root.innerHTML = ''; } };
   }
 
   // ---- Values in display units ----
@@ -271,6 +280,28 @@ export function renderMeteogram(root, model, units, { now = Date.now(), panels: 
   const fD = niceDomain(Math.min(...(fv.length ? fv : [0])), Math.max(...(fv.length ? fv : [1000])), 3, { minRange: units.precip === 'in' ? 3000 : 1000 });
   const yF = (v) => pF.bottom - ((v - fD.lo) / (fD.hi - fD.lo)) * (pF.bottom - pF.plotTop);
 
+  // ---- Axis labels: built first, so the axis column can be exactly as wide as the widest one ----
+  const ticksOf = [];
+  const axisLabels = (ticks, yf, fmt) => ticks.forEach((v) => ticksOf.push({ text: String(fmt(v)), y: yf(v) + 3.5 }));
+  if (pT) axisLabels(tD.ticks, yT, (v) => `${Math.round(v)}°`);
+  if (pP) axisLabels(pD.ticks, yP, (v) => (v === 0 ? '0' : units.precip === 'in' ? (v >= 1 ? v.toFixed(1) : v.toFixed(2).replace(/^0/, '')) : (v % 1 ? v.toFixed(1) : v)));
+  if (pW) axisLabels(wD.ticks, yW, (v) => Math.round(v));
+  if (pB) axisLabels(bD.ticks, yB, (v) => (units.pressure === 'inHg' ? v.toFixed(bD.step < 0.1 ? 2 : 1) : Math.round(v)));
+  if (pH) axisLabels(hTicks, yH, (v) => `${v}%`);
+  if (pU) axisLabels(uTicks, yU, (v) => v);
+  if (pS) axisLabels(sD.ticks, yS, (v) => (v % 1 ? v.toFixed(1) : v));
+  if (pF) axisLabels(fD.ticks, yF, (v) => Math.round(v).toLocaleString('en-US'));
+  if (pR) axisLabels(rTicks, yR, (v) => (v === 0 ? '0' : `${v > 0 ? '+' : '−'}${inHg ? Math.abs(v).toFixed(1) : Math.abs(v)}`));
+  const cloudLabels = pP ? [...(extras.pop ? ['Chance'] : []), ...(layered ? ['High', 'Mid', 'Low'] : ['Cloud'])]
+    .map((text, r) => ({ text, y: pP.cloudTop + r * pP.cloudRow + 8.5, cls: ' mg-cloud-label' })) : [];
+  const axisW = Math.round(Math.min(AXIS_MAX, Math.max(AXIS_MIN,
+    Math.max(...ticksOf.map((t) => textWidth(t.text, NUM_FONT)), ...cloudLabels.map((t) => textWidth(t.text, LABEL_FONT)), 0) + AXIS_GAP)));
+
+  const visibleW = containerW - axisW;
+  const pxh = Math.max(4, visibleW / hoursVisible);
+  const W = Math.ceil((N - 1) * pxh) + 1; // hour k sits at k * pxh, so the last hour is at (N - 1) * pxh
+  const x = (t) => ((t - t0) / HOUR) * pxh;
+  const xi = (k) => k * pxh; // position of hour k (k is the index within the window)
   const xs = idx.map((_, k) => xi(k));
 
   // ---- Build the plot SVG ----
@@ -510,21 +541,8 @@ export function renderMeteogram(root, model, units, { now = Date.now(), panels: 
     <circle class="mg-dot mg-dot-snowd" r="4.5"/><circle class="mg-dot mg-dot-frz" r="4.5"/>
   </g>`;
 
-  // ---- Axis column ----
-  let a = '';
-  const axisLabels = (ticks, yf, fmt) => ticks.map((v) => `<text class="mg-tick" x="${AXIS_W - 6}" y="${f1(yf(v) + 3.5)}" text-anchor="end">${fmt(v)}</text>`).join('');
-  if (pT) a += axisLabels(tD.ticks, yT, (v) => `${Math.round(v)}°`);
-  if (pP) a += axisLabels(pD.ticks, yP, (v) => (v === 0 ? '0' : units.precip === 'in' ? (v >= 1 ? v.toFixed(1) : v.toFixed(2).replace(/^0/, '')) : (v % 1 ? v.toFixed(1) : v)));
-  if (pW) a += axisLabels(wD.ticks, yW, (v) => Math.round(v));
-  if (pB) a += axisLabels(bD.ticks, yB, (v) => (units.pressure === 'inHg' ? v.toFixed(bD.step < 0.1 ? 2 : 1) : Math.round(v)));
-  if (pH) a += axisLabels(hTicks, yH, (v) => `${v}%`);
-  if (pU) a += axisLabels(uTicks, yU, (v) => v);
-  if (pS) a += axisLabels(sD.ticks, yS, (v) => (v % 1 ? v.toFixed(1) : v));
-  if (pF) a += axisLabels(fD.ticks, yF, (v) => Math.round(v).toLocaleString('en-US'));
-  if (pR) a += axisLabels(rTicks, yR, (v) => (v === 0 ? '0' : `${v > 0 ? '+' : '−'}${inHg ? Math.abs(v).toFixed(1) : Math.abs(v)}`));
-  if (pP) [...(extras.pop ? ['Chance'] : []), ...(layered ? ['High', 'Mid', 'Low'] : ['Cloud'])].forEach((l, r) => {
-    a += `<text class="mg-tick mg-cloud-label" x="${AXIS_W - 6}" y="${pP.cloudTop + r * pP.cloudRow + 8.5}" text-anchor="end">${l}</text>`;
-  });
+  // ---- Axis column (labels right-aligned against the plot; the widest one starts at the column's left edge) ----
+  const a = [...ticksOf, ...cloudLabels].map((t) => `<text class="mg-tick${t.cls || ''}" x="${axisW - AXIS_GAP}" y="${f1(t.y)}" text-anchor="end">${t.text}</text>`).join('');
 
   // ---- Titles with legends (HTML, fixed over the scroll area) ----
   const sw = (cls) => `<span class="mg-sw ${cls}" aria-hidden="true"></span>`;
@@ -540,12 +558,12 @@ export function renderMeteogram(root, model, units, { now = Date.now(), panels: 
     freeze: `Freezing level (${U.elevation})${elev != null ? ` <span class="mg-leg">${sw('sw-line sw-elev')}This place ${fmtElevation(model.elevation, units)}</span>` : ''}`,
   };
   // In display order, so screen readers read them top to bottom.
-  const titles = panels.map((p) => `<div class="mg-title${p.key === 'precip' ? ' mg-title-2' : ''}" style="top:${p.titleTop}px">${titleHtml[p.key]}</div>`).join('');
+  const titles = panels.map((p) => `<div class="mg-title${p.key === 'precip' ? ' mg-title-2' : ''}" style="top:${p.titleTop}px;left:${axisW + 4}px">${titleHtml[p.key]}</div>`).join('');
 
   root.innerHTML = `
     <div class="mg-readout" id="${id}-readout" aria-live="polite"></div>
     <div class="mg" style="height:${totalH}px">
-      <svg class="mg-axis" width="${AXIS_W}" height="${totalH}" aria-hidden="true">${a}</svg>
+      <svg class="mg-axis" width="${axisW}" height="${totalH}" aria-hidden="true">${a}</svg>
       <div class="mg-scroll hscroll" id="${id}-scroll" tabindex="0" role="img"
         aria-label="Forecast graph for the next ${Math.round(N / 24)} days. Use left and right arrow keys to read values for each hour.">
         <svg class="mg-plot" id="${id}-plot" width="${W}" height="${totalH}">${g}</svg>
