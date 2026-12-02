@@ -124,6 +124,8 @@ export function buildBackupModel(place, grid, nwsData, now = Date.now()) {
     gust: expandSeries(grid.windGust, time),
     windDir: expandSeries(grid.windDirection, time),
     pressure: none(),
+    snowDepth: none(),
+    freezeLevel: none(),
     code: time.map((_, i) => codeFor({ rainMm: rain[i], snowCm: snowCm[i], sky: sky[i], types: types[i] })),
     isDay: time.map((t) => {
       const s = sunByKey[dayKey(t, tz)];
@@ -206,6 +208,7 @@ export function buildBackupModel(place, grid, nwsData, now = Date.now()) {
     elevation: place.elevation ?? grid.elevation?.value ?? null,
     current,
     hourly,
+    minutely: null, // NWS has no 15-minute forecast
     daily,
     todayIdx,
     alerts: nwsData.alerts || [],

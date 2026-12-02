@@ -67,6 +67,16 @@ async function routes(context, opt = {}) {
       const arr = lats.map((lat) => ({ current: (lat > 45 ? fx('om-forecast-uk.json') : omUS).current }));
       return json(route, lats.length === 1 ? arr[0] : arr);
     }
+    if (opt.rainSoon && lats[0] < 45) {
+      // Dry now, then rain from about 30 minutes ahead (each 15-minute value covers the 15 minutes before it)
+      const f = JSON.parse(JSON.stringify(omUS));
+      const q = f.minutely_15;
+      const wet = q.time.map((t) => (t - 900) * 1000 >= NOW + 30 * 60 * 1000);
+      q.precipitation = wet.map((w) => (w ? 0.8 : 0));
+      q.rain = wet.map((w) => (w ? 0.8 : 0));
+      q.snowfall = wet.map(() => 0);
+      return json(route, f);
+    }
     return json(route, lats[0] > 45 ? fx('om-forecast-uk.json') : omUS);
   });
   await context.route(/air-quality-api\.open-meteo\.com/, (route) => {
@@ -230,7 +240,8 @@ async function main() {
       check(covered, 'Settings sheet covers the radar map');
       await page.click('#settings-done');
       await page.waitForSelector('#settings', { state: 'hidden' });
-      check((await text(page, '.now-text')) === 'Light Snow', 'condition text from NWS observation');
+      const obsText = fx('nws-observation.json').properties.textDescription;
+      check((await text(page, '.now-text')) === obsText, `condition text from NWS observation (${obsText})`);
       check(await page.locator('.mg-title').count() === 4, 'graph has 4 panels');
       check((await text(page, '.graph-card')).includes('Pressure (inHg)'), 'pressure panel in inHg');
       for (const cls of ['mg-rain', 'mg-showers', 'mg-snow', 'mg-star', 'mg-cloud', 'mg-arrow', 'mg-press', 'mg-temp-fill', 'mg-day', 'mg-now']) {
@@ -278,7 +289,10 @@ async function main() {
       const fixturePhases = omUS.daily.moon_phase.slice(1, 8);
       check(dayPhases.every((p, k) => Math.abs(p - fixturePhases[k]) < 0.005), `day moons match Open-Meteo's phases (${dayPhases.map((p) => p.toFixed(2)).join(', ')})`);
       const nightMoons = await page.$$eval('#graph .mg-plot .moon', (els) => els.map((e) => Number(e.dataset.phase)));
-      check(nightMoons.length > 0 && nightMoons.every((p) => p > 0.6 && p < 0.95) && nightMoons.every((p, k) => k === 0 || p >= nightMoons[k - 1] - 0.001),
+      // Each night's phase is within a day's worth of motion (≈0.034) of the recorded daily phases, and moves forward
+      // (wrapping from new moon, 1 → 0).
+      const nearDaily = (p) => omUS.daily.moon_phase.some((d) => Math.min(Math.abs(p - d), 1 - Math.abs(p - d)) < 0.06);
+      check(nightMoons.length > 0 && nightMoons.every(nearDaily) && nightMoons.every((p, k) => k === 0 || p >= nightMoons[k - 1] - 0.001 || (nightMoons[k - 1] > 0.9 && p < 0.1)),
         `night icons on the graph use the actual phase (${nightMoons.length} moons, ${nightMoons[0]?.toFixed(2)} → ${nightMoons.at(-1)?.toFixed(2)})`);
       const flip = await page.evaluate(async () => {
         const { moonIcon } = await import('./js/icons.js');
@@ -556,9 +570,12 @@ async function main() {
       check(!(await text(page, '.foot')).includes('unavailable'), 'no "NWS unavailable" note outside the US');
       check(await page.locator('.mg-title').count() === 4, 'graph still has 4 panels');
       const up = await page.evaluate(() => ({ v: JSON.parse(localStorage.getItem('wx.settingsVersion')), l: JSON.parse(localStorage.getItem('wx.layout')) }));
-      check(up.v === 2 && up.l.graphs.at(-1).id === 'ptrend' && up.l.graphs.at(-1).visible === false && up.l.graphs.length === 7
-        && up.l.graphDays === 3 && up.l.tiles[1].visible === false,
-        'settings saved by the previous version are upgraded: the new graph is listed (off) and everything else is kept');
+      const ids = (list) => list.map((x) => `${x.id}${x.visible ? '' : '(off)'}`).join(',');
+      check(up.v === 3
+        && ids(up.l.graphs) === 'temp,precip,wind,pressure,humidity(off),uv(off),ptrend(off),snowdepth(off),freeze(off)'
+        && ids(up.l.tiles) === 'wind,humidity(off),pressure,aqi,uv,sun,snow(off)'
+        && up.l.graphDays === 3,
+        `settings saved by an older version are upgraded: new graphs and tiles are listed (off), everything else is kept (${ids(up.l.graphs)} | ${ids(up.l.tiles)})`);
       await page.waitForFunction(() => !document.querySelector('.radar-play')?.disabled);
       check((await text(page, '.leaflet-control-attribution')).includes('RainViewer'), 'radar uses RainViewer outside the US, with credit');
       check(errors.length === 0, 'no page errors');
@@ -789,8 +806,8 @@ async function main() {
         // Pressure change graph switched on: it should still be left out, since NWS has no pressure
         'wx.layout': {
           sections: [{ id: 'daily', visible: true }, { id: 'graph', visible: true }, { id: 'radar', visible: true }],
-          tiles: ['wind', 'humidity', 'pressure', 'aqi', 'uv', 'sun'].map((id) => ({ id, visible: true })),
-          graphs: ['temp', 'precip', 'wind', 'pressure', 'ptrend'].map((id) => ({ id, visible: true })),
+          tiles: ['wind', 'humidity', 'pressure', 'aqi', 'uv', 'sun', 'snow'].map((id) => ({ id, visible: true })),
+          graphs: ['temp', 'precip', 'wind', 'pressure', 'ptrend', 'snowdepth', 'freeze'].map((id) => ({ id, visible: true })),
           graphDays: 7, graphExtras: { feels: false, pop: false },
         } }, omDown, nearStation: true, alert: true });
       await page.goto(BASE);
@@ -805,7 +822,8 @@ async function main() {
       check((await text(page, '.foot')).includes('National Weather Service forecast') && !(await page.locator('#content').innerText()).includes('No connection'),
         'the footer explains the backup, and nothing says "No connection"');
       const titles = await page.$$eval('#graph .mg-title', (els) => els.map((e) => e.firstChild.textContent.split(' (')[0].trim()).join(','));
-      check(titles === 'Temperature,Precip,Wind', `the graph keeps what NWS provides and leaves out pressure and pressure change (${titles})`);
+      check(titles === 'Temperature,Precip,Wind', `the graph keeps what NWS provides and leaves out pressure, pressure change, snow depth and freezing level (${titles})`);
+      check(await page.locator('.now .nowcast').count() === 0 && (await text(page, '[data-tile="snow"]')).includes('–'), 'no rain note (NWS has no 15-minute data), and the Snow tile shows "–"');
       const cloudRows = await page.$$eval('#graph .mg-cloud-label', (els) => els.map((e) => e.textContent).join(','));
       check(cloudRows === 'Cloud' && await page.locator('#graph .mg-cloud').count() > 0, `clouds show as one "Cloud" row (${cloudRows})`);
       check(await page.locator('.day').count() === 7 && /^-?\d+°$/.test(await text(page, '.now-temp')), '7-day list and current temperature are shown');
@@ -820,8 +838,8 @@ async function main() {
       await page.evaluate(() => window.__wx.refresh());
       await page.waitForFunction(() => window.__wx.state.model && !window.__wx.state.model.backup && !window.__wx.state.loading, null, { timeout: 10000 }).catch(() => {});
       check(await page.evaluate(() => !window.__wx.state.model.backup) && !(await text(page, '.foot')).includes('National Weather Service forecast')
-        && (await page.$$eval('#graph .mg-title', (els) => els.length)) === 5 && (await text(page, '#graph')).includes('Pressure change, 3 h'),
-        'when Open-Meteo answers again, the full forecast comes back (with pressure and pressure change)');
+        && (await page.$$eval('#graph .mg-title', (els) => els.length)) === 7 && (await text(page, '#graph')).includes('Pressure change, 3 h') && (await text(page, '#graph')).includes('Freezing level'),
+        'when Open-Meteo answers again, the full forecast comes back (with pressure, pressure change and the snow graphs)');
       const real = errors.filter((e) => !/Failed to load resource/.test(e));
       check(real.length === 0, `no page errors${real.length ? `: ${real.join(' | ')}` : ''}`);
       await context.close();
@@ -913,6 +931,112 @@ async function main() {
         server2.kill();
         rmSync(site, { recursive: true, force: true });
       }
+    }
+
+    // Rain in the next 2 hours (15-minute forecast)
+    console.log('Rain in the next 2 hours');
+    {
+      const { page, errors, context } = await newPage(browser, { seed: { 'wx.last': { type: 'place', place: GEORGETOWN } }, rainSoon: true });
+      await page.goto(BASE);
+      await loaded(page);
+      // The logic, with made-up 15-minute data: slot j covers [start + 15j min, start + 15(j+1) min), starting 5 min ago.
+      const cases = await page.evaluate(async () => {
+        const { nowcast } = await import('./js/nowcast.js');
+        const now = Date.now();
+        const Q = 15 * 60 * 1000;
+        const mk = (mm, { snow = [] } = {}) => {
+          const time = Array.from({ length: 16 }, (_, j) => now - 5 * 60 * 1000 + (j + 1) * Q);
+          const precip = time.map((_, j) => mm[j] ?? 0);
+          return { minutely: { time, precip, rain: precip.map((v, j) => (snow.includes(j) ? 0 : v)), snow: precip.map((v, j) => (snow.includes(j) ? v * 1.4 : 0)) } };
+        };
+        const r = (m, t = now) => nowcast(m, t)?.text ?? null;
+        return {
+          dry: r(mk([])),
+          starting: r(mk([0, 0, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5])),
+          stopping: r(mk([1, 1, 1])),
+          ongoing: r(mk(Array(8).fill(2.5))),
+          brief: r(mk([0, 0.3, 0.3, 0.3])),
+          snow: r(mk(Array(8).fill(0.3), { snow: [0, 1, 2, 3, 4, 5, 6, 7] })),
+          mix: r(mk([0.3, 0.3, 0.3, 0.3, 0.3, 0.3, 0.3, 0.3], { snow: [0, 1, 2, 3] })),
+          drizzle: r(mk([0.05, 0.05, 0.05])),
+          stale: r(mk(Array(16).fill(1)), now + 13 * Q),
+          none: r({ minutely: null }),
+        };
+      });
+      check(cases.dry === null && cases.drizzle === null && cases.none === null, 'nothing is shown when it stays dry (under 0.1 mm per 15 min), or without 15-minute data');
+      check(cases.starting === 'Light rain starting in about 25 min', `rain due soon: "${cases.starting}"`);
+      check(cases.stopping === 'Rain, stopping in about 40 min', `rain now that stops: "${cases.stopping}"`);
+      check(cases.ongoing === 'Heavy rain for at least the next 2 hours', `rain all 2 hours: "${cases.ongoing}"`);
+      check(cases.brief === 'Light rain starting in about 10 min, lasting about 45 min', `a short shower: "${cases.brief}"`);
+      check(cases.snow === 'Snow for at least the next 2 hours' && cases.mix === 'Rain and snow for at least the next 2 hours', `snow, and rain mixed with snow: "${cases.snow}" / "${cases.mix}"`);
+      check(cases.stale === null, 'nothing is shown when saved data no longer covers the next hour');
+
+      // On screen
+      const nc = await page.evaluate(async () => {
+        const { nowcast } = await import('./js/nowcast.js');
+        const want = nowcast(window.__wx.state.view, Date.now());
+        const el = document.querySelector('.now .nowcast');
+        return {
+          want: want?.text, text: el?.querySelector('.nc-text')?.textContent,
+          bars: el ? el.querySelectorAll('.nc-bar').length : 0,
+          rain: el ? el.querySelectorAll('.nc-rain').length : 0, dry: el ? el.querySelectorAll('.nc-dry').length : 0,
+          axis: el?.querySelector('.nc-axis')?.textContent.replace(/\s+/g, ' '),
+        };
+      });
+      check(nc.text && nc.text === nc.want && /^Rain starting in about 3\d min$/.test(nc.text), `the current-conditions card says rain is coming ("${nc.text}")`);
+      check(nc.bars === 8 && nc.rain > 0 && nc.dry > 0 && nc.rain + nc.dry === 8 && nc.axis.includes('Now') && nc.axis.includes('2 h'), `with eight 15-minute bars (${nc.dry} dry, then ${nc.rain} rain) from Now to 2 h`);
+      if (SHOTS) await page.locator('.now').screenshot({ path: path.join(SHOTS, 'nowcast.png') });
+      check(errors.length === 0, `no page errors${errors.length ? `: ${errors.join(' | ')}` : ''}`);
+      await context.close();
+    }
+
+    // Snow and mountain conditions
+    console.log('Snow and mountain conditions');
+    {
+      const { page, errors, context } = await newPage(browser, { seed: { 'wx.last': { type: 'place', place: GEORGETOWN } } });
+      await page.goto(BASE);
+      await loaded(page);
+      check(await page.locator('.now .nowcast').count() === 0, 'on a dry day there is no rain note');
+      check(await page.locator('[data-tile="snow"]').count() === 0, 'the Snow tile starts switched off');
+      await page.click('#settings-btn');
+      await page.click('#tiles-list label:has(input[data-id="snow"])');
+      await page.click('#graphs-list label:has(input[data-id="snowdepth"])');
+      await page.click('#graphs-list label:has(input[data-id="freeze"])');
+      const expect = () => page.evaluate(async () => {
+        const { nowIndex } = await import('./js/weather.js');
+        const { fmtSnow, fmtElevation } = await import('./js/format.js');
+        const v = window.__wx.state.view, u = window.__wx.state.units, H = v.hourly;
+        const i = nowIndex(H);
+        let n = 0;
+        for (let k = i + 1; k <= i + 24 && k < H.time.length; k++) n += H.snowfall[k] ?? 0;
+        return {
+          depth: fmtSnow(H.snowDepth[i], u), next: fmtSnow(n, u), freeze: fmtElevation(H.freezeLevel[i], u), elev: fmtElevation(v.elevation, u),
+          tile: document.querySelector('[data-tile="snow"]').innerText.replace(/\s+/g, ' '),
+          titles: [...document.querySelectorAll('#graph .mg-title')].map((e) => e.textContent.replace(/\s+/g, ' ').trim()),
+          newSnow: [...document.querySelectorAll('#graph .mg-newsnow')].map((e) => e.textContent),
+          snowDays: v.daily.filter((d) => d.snowSum > 0.1 && d.date >= v.daily[v.todayIdx].date && d.date < v.daily[v.todayIdx].date + 7 * 864e5).length,
+          elevLine: document.querySelectorAll('#graph .mg-elev').length,
+        };
+      });
+      const us = await expect();
+      const [n1, u1] = us.depth.split(' ');
+      check(us.tile.includes(`${n1} ${u1}`) && us.tile.includes(`New 24 h: ${us.next}`) && us.tile.includes(`Freezing level ${us.freeze}`), `Snow tile: depth, new snow in 24 h and freezing level (${us.tile})`);
+      check(us.titles.some((t) => t.startsWith('Snow depth (in)')) && us.titles.some((t) => t.startsWith('Freezing level (ft)') && t.includes(`This place ${us.elev}`)) && us.elevLine === 1,
+        `Snow depth and Freezing level graphs, with a dashed line at this place's elevation (${us.elev})`);
+      check(us.newSnow.length > 0 && us.newSnow.length <= us.snowDays && us.newSnow.every((t) => /^\+\d+(\.\d)? in$/.test(t)), `each snowy day shows its new snow (${us.newSnow.join(', ')})`);
+      const ro = await page.evaluate(() => { window.__wx.state.graph.select(30); return document.querySelector('#graph .mg-readout').innerText.replace(/\s+/g, ' '); });
+      check(ro.includes('Snow depth') && ro.includes('Freezing level'), 'tapping the graph reads snow depth and freezing level');
+      await shot(page, 'snow');
+      await page.click('[data-preset="metric"]');
+      const mt = await expect();
+      check(mt.tile.includes(`New 24 h: ${mt.next}`) && mt.next.endsWith(' cm') && mt.freeze.endsWith(' m') && mt.titles.some((t) => t.startsWith('Snow depth (cm)')) && mt.titles.some((t) => t.startsWith('Freezing level (m)')),
+        `metric units: cm and m (${mt.tile})`);
+      await page.click('#graphs-list label:has(input[data-id="snowdepth"])');
+      await page.click('#graphs-list label:has(input[data-id="freeze"])');
+      const ro2 = await page.evaluate(() => document.querySelector('#graph .mg-readout').innerText);
+      check(!ro2.includes('Snow depth') && !ro2.includes('Freezing level'), 'their readout entries go away when the graphs are off');
+      check(errors.length === 0, `no page errors${errors.length ? `: ${errors.join(' | ')}` : ''}`);
+      await context.close();
     }
 
     // Full-screen graph, following the phone's rotation

@@ -84,7 +84,15 @@ export function buildModel(place, f, aq, nwsRes, now = Date.now()) {
     pressure: h.pressure_msl,
     code: h.weather_code,
     isDay: h.is_day,
+    snowDepth: (h.snow_depth || []).map((v) => (v == null ? null : v * 100)), // m → cm
+    freezeLevel: h.freezing_level_height || [], // m above sea level
   };
+
+  // Every 15 minutes, a few hours ahead (precipitation and rain in mm, snowfall in cm).
+  const q = f.minutely_15;
+  const minutely = q?.time?.length
+    ? { time: q.time.map(toMs), precip: q.precipitation, rain: q.rain, snow: q.snowfall }
+    : null;
 
   const d = f.daily;
   const nwsCovered = nwsRes?.ok && nwsRes.value.covered;
@@ -168,6 +176,7 @@ export function buildModel(place, f, aq, nwsRes, now = Date.now()) {
     elevation: place.elevation ?? f.elevation,
     current,
     hourly,
+    minutely,
     daily,
     todayIdx,
     alerts: nwsData?.alerts || [],

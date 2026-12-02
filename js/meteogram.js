@@ -3,7 +3,7 @@
 // titles stay put. Tap (or hover with a mouse) to read every value for an hour.
 
 import {
-  convTemp, convWind, convPrecip, convPressure, convSnow, unitLabels,
+  convTemp, convWind, convPrecip, convPressure, convSnow, convElevation, fmtElevation, unitLabels,
   fmtHour, fmtWeekday, fmtMonthDay, localHour, compass, codeKind, escapeHtml,
   fmtTemp, fmtWind, fmtPrecip, fmtPressure, fmtSnow, uvCategory,
 } from './format.js';
@@ -135,7 +135,7 @@ export function renderMeteogram(root, model, units, { now = Date.now(), panels: 
   // Cloud cover comes in three layers (Open-Meteo) or as one total (NWS backup).
   const layered = !!H.cloudLow?.some((v) => v != null);
   // Plot heights (in px at normal size) are scaled by `fit`; everything else keeps its size.
-  const PLOT_H = { temp: 118, precip: 66, wind: 80, pressure: 72, humidity: 64, uv: 60, ptrend: 64 };
+  const PLOT_H = { temp: 118, precip: 66, wind: 80, pressure: 72, humidity: 64, uv: 60, ptrend: 64, snowdepth: 60, freeze: 64 };
   const DEFS = {
     temp: (yy, h) => ({ iconTop: yy, plotTop: yy + 26, bottom: yy + 26 + h }),
     precip: (yy, h) => {
@@ -147,6 +147,8 @@ export function renderMeteogram(root, model, units, { now = Date.now(), panels: 
     humidity: (yy, h) => ({ plotTop: yy + 4, bottom: yy + 4 + h }),
     uv: (yy, h) => ({ plotTop: yy + 4, bottom: yy + 4 + h }),
     ptrend: (yy, h) => ({ plotTop: yy + 4, bottom: yy + 4 + h }),
+    snowdepth: (yy, h) => ({ labelTop: yy, plotTop: yy + 16, bottom: yy + 16 + h }), // a row for each day's new snow
+    freeze: (yy, h) => ({ plotTop: yy + 4, bottom: yy + 4 + h }),
   };
   const keys = [...new Set(order)].filter((k) => DEFS[k]);
   const layout = (fit) => {
@@ -175,6 +177,8 @@ export function renderMeteogram(root, model, units, { now = Date.now(), panels: 
   const pH = P.humidity || null;
   const pU = P.uv || null;
   const pR = P.ptrend || null;
+  const pS = P.snowdepth || null;
+  const pF = P.freeze || null;
   const totalH = L.totalH;
   if (!panels.length) {
     root.innerHTML = '<p class="mg-empty">All graphs are turned off. You can turn them on in Settings.</p>';
@@ -239,6 +243,16 @@ export function renderMeteogram(root, model, units, { now = Date.now(), panels: 
   const ptrLabel = (hpa) => (Math.abs(hpa) < STEADY_HPA ? 'Steady' : `${hpa > 0 ? 'Rising' : 'Falling'}${Math.abs(hpa) >= FAST_HPA ? ' fast' : ''}`);
   const fmtDelta = (v) => `${v > 0 ? '+' : v < 0 ? '−' : ''}${inHg ? Math.abs(v).toFixed(2) : Math.abs(v).toFixed(1)}`;
 
+  // Snow depth on the ground (in or cm) and the freezing level (ft or m), with the place's own elevation.
+  const snowD = idx.map((i) => convSnow(H.snowDepth?.[i], units));
+  const sD = niceDomain(0, Math.max(0, ...valid(snowD)), 3, { floorZero: true, minRange: units.precip === 'in' ? 4 : 10 });
+  const yS = (v) => pS.bottom - (v / sD.hi) * (pS.bottom - pS.plotTop);
+  const frz = idx.map((i) => convElevation(H.freezeLevel?.[i], units));
+  const elev = convElevation(model.elevation, units);
+  const fv = [...valid(frz), ...(elev != null ? [elev] : [])];
+  const fD = niceDomain(Math.min(...(fv.length ? fv : [0])), Math.max(...(fv.length ? fv : [1000])), 3, { minRange: units.precip === 'in' ? 3000 : 1000 });
+  const yF = (v) => pF.bottom - ((v - fD.lo) / (fD.hi - fD.lo)) * (pF.bottom - pF.plotTop);
+
   const xs = idx.map((_, k) => xi(k));
 
   // ---- Build the plot SVG ----
@@ -265,6 +279,8 @@ export function renderMeteogram(root, model, units, { now = Date.now(), panels: 
   if (pH) g += grid(pH, hTicks, yH);
   if (pU) g += grid(pU, uTicks, yU);
   if (pR) g += grid(pR, rTicks.filter((v) => v !== 0), yR);
+  if (pS) g += grid(pS, sD.ticks, yS);
+  if (pF) g += grid(pF, fD.ticks, yF);
   // Freezing line, slightly stronger
   const freeze = units.temp === 'F' ? 32 : 0;
   if (pT && freeze > tD.lo && freeze < tD.hi) g += `<line class="mg-freeze" x1="0" x2="${W}" y1="${f1(yT(freeze))}" y2="${f1(yT(freeze))}"/>`;
@@ -431,6 +447,29 @@ export function renderMeteogram(root, model, units, { now = Date.now(), panels: 
     }
   }
 
+  if (pS) {
+    // ---- Snow depth: shaded area, and each day's new snow above it ----
+    const sLine = linePath(xs, snowD.map((v) => (v == null ? null : yS(v))));
+    if (sLine) {
+      g += `<path class="mg-snowdepth-fill" d="${sLine}L${f1(xs[xs.length - 1])} ${pS.bottom}L${f1(xs[0])} ${pS.bottom}Z"/>`;
+      g += `<path class="mg-line mg-snowdepth" d="${sLine}"/>`;
+    }
+    for (const d of dayStarts) {
+      const v = convSnow(d.snowSum, units);
+      if (!(v >= 0.05)) continue;
+      const xa = Math.max(0, x(d.date)), xb = Math.min(W, x(d.date + 24 * HOUR));
+      if (xb - xa < 30) continue;
+      const label = `+${v >= 10 ? Math.round(v) : v.toFixed(1)} ${U.snow}`;
+      g += `<text class="mg-newsnow" x="${f1((xa + xb) / 2)}" y="${pS.labelTop + 11}" text-anchor="middle">${label}</text>`;
+    }
+  }
+
+  if (pF) {
+    // ---- Freezing level, with a dashed line at the place's own elevation ----
+    if (elev != null) g += `<line class="mg-elev" x1="0" x2="${W}" y1="${f1(yF(elev))}" y2="${f1(yF(elev))}"/>`;
+    g += `<path class="mg-line mg-freezelvl" d="${linePath(xs, frz.map((v) => (v == null ? null : yF(v))))}"/>`;
+  }
+
   // Now marker
   if (now >= t0 && now <= end) {
     const xn = x(now);
@@ -443,6 +482,7 @@ export function renderMeteogram(root, model, units, { now = Date.now(), panels: 
     <circle class="mg-dot mg-dot-temp" r="4.5"/><circle class="mg-dot mg-dot-wind" r="4.5"/>
     <circle class="mg-dot mg-dot-gust" r="4.5"/><circle class="mg-dot mg-dot-press" r="4.5"/>
     <circle class="mg-dot mg-dot-feels" r="4.5"/><circle class="mg-dot mg-dot-hum" r="4.5"/><circle class="mg-dot mg-dot-uv" r="4.5"/>
+    <circle class="mg-dot mg-dot-snowd" r="4.5"/><circle class="mg-dot mg-dot-frz" r="4.5"/>
   </g>`;
 
   // ---- Axis column ----
@@ -454,6 +494,8 @@ export function renderMeteogram(root, model, units, { now = Date.now(), panels: 
   if (pB) a += axisLabels(bD.ticks, yB, (v) => (units.pressure === 'inHg' ? v.toFixed(1) : Math.round(v)));
   if (pH) a += axisLabels(hTicks, yH, (v) => `${v}%`);
   if (pU) a += axisLabels(uTicks, yU, (v) => v);
+  if (pS) a += axisLabels(sD.ticks, yS, (v) => (v % 1 ? v.toFixed(1) : v));
+  if (pF) a += axisLabels(fD.ticks, yF, (v) => Math.round(v).toLocaleString('en-US'));
   if (pR) a += axisLabels(rTicks, yR, (v) => (v === 0 ? '0' : `${v > 0 ? '+' : '−'}${inHg ? Math.abs(v).toFixed(1) : Math.abs(v)}`));
   if (pP) [...(extras.pop ? ['Chance'] : []), ...(layered ? ['High', 'Mid', 'Low'] : ['Cloud'])].forEach((l, r) => {
     a += `<text class="mg-tick mg-cloud-label" x="${AXIS_W - 6}" y="${pP.cloudTop + r * pP.cloudRow + 8.5}" text-anchor="end">${l}</text>`;
@@ -469,6 +511,8 @@ export function renderMeteogram(root, model, units, { now = Date.now(), panels: 
     humidity: 'Humidity (%)',
     uv: 'UV index <span class="mg-leg">Bands: Low 0–2 up to Extreme 11+</span>',
     ptrend: `Pressure change, 3 h (${U.pressure}) <span class="mg-leg">${sw('sw-rise')}Rising ${sw('sw-fall')}Falling</span>`,
+    snowdepth: `Snow depth (${U.snow}) <span class="mg-leg">+ new snow each day</span>`,
+    freeze: `Freezing level (${U.elevation})${elev != null ? ` <span class="mg-leg">${sw('sw-line sw-elev')}This place ${fmtElevation(model.elevation, units)}</span>` : ''}`,
   };
   // In display order, so screen readers read them top to bottom.
   const titles = panels.map((p) => `<div class="mg-title" style="top:${p.titleTop}px">${titleHtml[p.key]}</div>`).join('');
@@ -514,6 +558,8 @@ export function renderMeteogram(root, model, units, { now = Date.now(), panels: 
     setDot('.mg-dot-feels', k, pT && extras.feels ? feels[k] : null, yT);
     setDot('.mg-dot-hum', k, pH ? hum[k] : null, yH);
     setDot('.mg-dot-uv', k, pU ? uvv[k] : null, yU);
+    setDot('.mg-dot-snowd', k, pS ? snowD[k] : null, yS);
+    setDot('.mg-dot-frz', k, pF ? frz[k] : null, yF);
 
     const t = H.time[i];
     const total = (H.precip[i] ?? 0);
@@ -532,6 +578,8 @@ export function renderMeteogram(root, model, units, { now = Date.now(), panels: 
       humidity: () => (H.humidity[i] != null ? item('Humidity', `${Math.round(H.humidity[i])}%`) : '')
         + (H.dew[i] != null ? item('Dew point', fmtTemp(H.dew[i], units)) : ''),
       uv: () => (H.uv[i] != null ? item('UV', `${Math.round(H.uv[i])} · ${uvCategory(H.uv[i])}`) : ''),
+      snowdepth: () => (H.snowDepth?.[i] != null ? item('Snow depth', fmtSnow(H.snowDepth[i], units)) : ''),
+      freeze: () => (H.freezeLevel?.[i] != null ? item('Freezing level', fmtElevation(H.freezeLevel[i], units)) : ''),
       ptrend: () => (ptr[k] != null ? item('Pressure 3 h', `${fmtDelta(ptr[k])} ${U.pressure} · ${ptrLabel(ptrHpa[k])}`) : ''),
     };
     readout.innerHTML = `
