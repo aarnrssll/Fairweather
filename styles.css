@@ -22,6 +22,7 @@
   --accent: #1f5fae;
   --on-accent: #ffffff;
   --contour: #9fb4c2;
+  --band: rgba(19, 32, 42, 0.18); /* confidence band on the Temperature graph */
   --day-wash: rgba(255, 196, 0, 0.08);
   --cloud-ink: #536270;
   /* series (categorical slots: 1 blue, 2 orange, 3 aqua, 6 green, 7 violet) */
@@ -63,6 +64,7 @@
     --accent: #7fb0f0;
     --on-accent: #0c1522;
     --contour: #34506f;
+    --band: rgba(230, 237, 243, 0.22);
     --day-wash: rgba(255, 214, 102, 0.06);
     --cloud-ink: #a9b8cf;
     /* series (categorical slots: 1 blue, 2 orange, 3 aqua, 6 green, 7 violet) */
@@ -96,6 +98,7 @@
   --accent: #7fb0f0;
   --on-accent: #0c1522;
   --contour: #34506f;
+  --band: rgba(230, 237, 243, 0.22);
   --day-wash: rgba(255, 214, 102, 0.06);
   --cloud-ink: #a9b8cf;
   /* series (categorical slots: 1 blue, 2 orange, 3 aqua, 6 green, 7 violet) */
@@ -323,7 +326,7 @@ body.graph-full { overflow: hidden; }
 .ro-grid span { white-space: nowrap; }
 .ro-grid em { font-style: normal; color: var(--text-secondary); margin-right: 4px; }
 .mg { position: relative; display: flex; }
-.mg-axis { flex: none; }
+.mg-axis { flex: none; overflow: visible; } /* a label can never be clipped at the edge */
 .mg-scroll { flex: 1; min-width: 0; overflow-x: auto; overflow-y: hidden; outline: none; touch-action: pan-x pan-y; }
 .mg-scroll:focus-visible { box-shadow: inset 0 0 0 2px var(--accent); }
 .mg-plot { display: block; }
@@ -349,7 +352,9 @@ body.graph-full { overflow: hidden; }
 .sw-wind { background: var(--series-wind); }
 .sw-gust { background: var(--series-gust); }
 
-.mg svg text { font-family: var(--font); }
+/* The default for graph text is set on the svg and inherited, so the labels' own classes (.mg-tick, .mg-hour, .mg-daydate,
+   .mg-hilo: the condensed number face) win. A rule on `.mg svg text` would out-rank them. */
+.mg svg { font-family: var(--font); }
 .mg-tick { font-family: var(--font-num); font-size: 12px; font-weight: 500; fill: var(--text-secondary); }
 .mg-cloud-label { font-family: var(--font); font-size: 9.5px; }
 .mg-hour { font-family: var(--font-num); font-size: 12px; font-weight: 500; fill: var(--text-secondary); }
@@ -365,6 +370,8 @@ body.graph-full { overflow: hidden; }
 .mg-line { fill: none; stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
 .mg-temp-line { stroke: var(--temp-line); }
 .mg-temp-fill { fill-opacity: var(--temp-fill-opacity); }
+.mg-band { fill: var(--band); stroke: none; }
+.sw-band { background: var(--band); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text-secondary) 45%, transparent); }
 .mg-wind { stroke: var(--series-wind); }
 .mg-gust { stroke: var(--series-gust); }
 .mg-press { stroke: var(--series-press); }

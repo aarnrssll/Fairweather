@@ -6,6 +6,7 @@ import * as places from './places.js';
 import { getCachedWeather, setCachedWeather } from './cache.js';
 import { loadWeather, forNow } from './weather.js';
 import { renderMeteogram } from './meteogram.js';
+import { getSpread, SPREAD_MAX_AGE_MS } from './ensemble.js';
 import { mountRadar, destroyRadar } from './radar.js';
 import { createSettingsSheet } from './settings-sheet.js';
 import { createLocationsSheet } from './locations-sheet.js';
@@ -63,6 +64,7 @@ const settingsSheet = createSettingsSheet({
     render();
     // A longer graph period than the saved forecast covers: fetch more days.
     if (state.model && forecastDays(state.model) < state.layout.graphDays) load();
+    ensureSpread(); // switching "Range of model runs" on fetches it
   },
   getAbout,
 });
@@ -102,6 +104,38 @@ function select(sel, { refresh = true } = {}) {
   state.model = cached || null;
   render();
   if (refresh) load();
+  else ensureSpread();
+}
+
+/**
+ * The confidence band's data: how much the runs of a weather ensemble disagree, from Open-Meteo's ensemble
+ * service (js/ensemble.js). Fetched only while "Range of model runs" is switched on and the Temperature graph
+ * is showing, at most once every 6 hours per place, and only for the place on screen. A failure is ignored:
+ * the band just isn't drawn. It's saved with the forecast, so it also works with no connection.
+ */
+let spreadFor = null; // the place a spread request is in flight for
+async function ensureSpread() {
+  const m = state.model;
+  const sel = state.selection;
+  if (!m || !sel || m.backup || navigator.onLine === false) return;
+  if (!state.layout.graphExtras?.band) return;
+  if (!state.layout.sections.some((s) => s.id === 'graph' && s.visible)) return;
+  if (!state.layout.graphs.some((g) => g.id === 'temp' && g.visible)) return;
+  if (m.spread && Date.now() - m.spread.fetchedAt < SPREAD_MAX_AGE_MS) return;
+  const id = places.placeId(sel.place);
+  if (spreadFor === id) return;
+  spreadFor = id;
+  try {
+    const spread = await getSpread(sel.place);
+    const now = state.model;
+    // Ignore the answer if you've gone to another place meanwhile.
+    if (!now || !state.selection || places.placeId(state.selection.place) !== id) return;
+    now.spread = spread;
+    setCachedWeather(state.selection.place, now);
+    drawGraph();
+  } catch { /* no band this time */ } finally {
+    if (spreadFor === id) spreadFor = null;
+  }
 }
 
 async function load() {
@@ -115,12 +149,15 @@ async function load() {
     if (seq !== state.seq) return;
     // A current-location place gets its name from the lookup; keep it.
     if (sel.type === 'current' && sel.place.name) model.place.name = sel.place.name;
+    // Keep the confidence band's data (it's fetched separately) while the new forecast replaces the old.
+    if (state.model?.spread) model.spread = state.model.spread;
     state.model = model;
     state.offline = false;
     state.error = null;
     setCachedWeather(sel.place, model);
     setTimeout(saveOthers, 1500);
     scheduleUpgrade(model);
+    ensureSpread();
   } catch (e) {
     if (seq !== state.seq) return;
     // Only the phone being offline counts as "no connection". A service that didn't answer is
@@ -486,7 +523,11 @@ function start() {
 }
 start();
 // The graph's axis column is sized to its labels; measure again once the web fonts have loaded.
-document.fonts?.ready.then(() => { if (state.model) drawGraph(); });
+// (document.fonts.load starts loading the two fonts the labels use, whether or not any text is using them yet.)
+if (document.fonts?.load) {
+  Promise.all([document.fonts.load('500 12px "Barlow Condensed"'), document.fonts.load('500 9.5px "Barlow"')])
+    .then(() => { if (state.model) drawGraph(); }).catch(() => {});
+}
 
 watchForUpdates();
 

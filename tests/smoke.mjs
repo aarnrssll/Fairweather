@@ -85,6 +85,28 @@ async function routes(context, opt = {}) {
     const lat = Number(new URL(route.request().url()).searchParams.get('latitude'));
     return json(route, fx(lat > 45 ? 'om-air-uk.json' : 'om-air-us.json'));
   });
+  // Ensemble (the confidence band): 31 runs spread around the recorded forecast, wider the further ahead.
+  // opt.ensSeen collects each request's parameters; opt.ens = 429 | 'network' makes it fail; opt.ensDelay(lat) slows it.
+  await context.route(/ensemble-api\.open-meteo\.com/, async (route) => {
+    if (gate(route)) return;
+    const u = new URL(route.request().url());
+    opt.ensSeen?.push({ ...Object.fromEntries(u.searchParams), at: Date.now() });
+    const lat = Number(u.searchParams.get('latitude'));
+    if (opt.ensDelay) await new Promise((r) => setTimeout(r, opt.ensDelay(lat)));
+    if (opt.ens === 429) return json(route, { error: true, reason: 'Too many requests' }, 429);
+    if (opt.ens === 'network') return route.abort('failed');
+    const f = lat > 45 ? fx('om-forecast-uk.json') : omUS;
+    const scale = lat > 45 ? 3 : 1; // London's runs spread three times as wide, so tests can tell the places apart
+    const hourly = { time: f.hourly.time };
+    for (let m = 0; m <= 30; m++) {
+      const z = ((m - 15) / 15) * 1.6;
+      hourly[m === 0 ? 'temperature_2m' : `temperature_2m_member${String(m).padStart(2, '0')}`] = f.hourly.time.map((t, i) => {
+        const lead = Math.max(0, (t * 1000 - NOW) / 3600e3);
+        return Math.round((f.hourly.temperature_2m[i] + z * scale * (0.3 + 0.05 * lead)) * 10) / 10;
+      });
+    }
+    return json(route, { latitude: lat, longitude: 0, elevation: 0, utc_offset_seconds: f.utc_offset_seconds, timezone: f.timezone, hourly });
+  });
   await context.route(/geocoding-api\.open-meteo\.com/, (route) => gate(route) || json(route, fx('geo-georgetown.json')));
   await context.route(/api\.bigdatacloud\.net/, (route) => gate(route) || json(route, fx('bdc-london.json')));
   // Radar: frame lists from fixtures, every map/radar tile is a transparent pixel.
@@ -1231,6 +1253,14 @@ async function main() {
         };
       });
       check(look.fonts && look.tempFont.startsWith('"Barlow Condensed"') && look.bodyFont.startsWith('Barlow'), `Barlow for text and Barlow Condensed for the big numbers are loaded (${look.tempFont.split(',')[0]})`);
+      const axis = await page.evaluate(() => {
+        const svg = document.querySelector('#graph .mg-axis').getBoundingClientRect();
+        const ticks = [...document.querySelectorAll('#graph .mg-axis .mg-tick')];
+        const fam = (sel) => getComputedStyle(document.querySelector(sel)).fontFamily;
+        return { tick: fam('#graph .mg-tick'), hour: fam('#graph .mg-hour'), hilo: fam('#graph .mg-hilo'), fits: ticks.every((t) => t.getBoundingClientRect().left >= svg.left - 0.5), width: Math.round(svg.width) };
+      });
+      check(axis.tick.startsWith('"Barlow Condensed"') && axis.hour.startsWith('"Barlow Condensed"') && axis.hilo.startsWith('"Barlow Condensed"'), `the graph's numbers use Barlow Condensed (${axis.tick.split(',')[0]})`);
+      check(axis.fits, `every y-axis label fits inside the axis column (${axis.width} px wide)`);
       check(look.upper.length === 0, `nothing is set in ALL CAPS${look.upper.length ? ` (${look.upper.join(', ')})` : ''}`);
       check(look.headings.join(',') === 'Next 7 days,Forecast graph,Radar' && look.cards === 0, `sections have sentence-case headings and no card boxes (${look.headings.join(', ')})`);
       check(!look.dots, 'no "·" strings in the current conditions or the footer');
@@ -1271,6 +1301,163 @@ async function main() {
       await shot(page, 'instrument');
       check(errors.length === 0, `no page errors${errors.length ? `: ${errors.join(' | ')}` : ''}`);
       await context.close();
+    }
+
+    // Forecast confidence band: "Range of model runs" on the Temperature graph
+    console.log('Forecast confidence band');
+    {
+      const layoutWith = (band) => ({
+        sections: [{ id: 'daily', visible: true }, { id: 'graph', visible: true }, { id: 'radar', visible: false }],
+        tiles: ['wind', 'humidity', 'pressure', 'aqi', 'uv', 'sun', 'snow'].map((id) => ({ id, visible: id !== 'snow' })),
+        graphs: ['temp', 'precip', 'wind', 'pressure', 'humidity', 'uv', 'ptrend', 'snowdepth', 'freeze'].map((id) => ({ id, visible: id === 'temp' })),
+        graphDays: 7, graphExtras: { feels: false, pop: false, band },
+      });
+      const waitFor = async (fn, ms = 8000) => { for (let t = 0; t < ms && !(await fn()); t += 100) await new Promise((r) => setTimeout(r, 100)); };
+      const ensSeen = [];
+      const { page, errors, context } = await newPage(browser, { seed: { 'wx.last': { type: 'place', place: GEORGETOWN }, 'wx.layout': layoutWith(false) }, ensSeen });
+      await page.goto(BASE);
+      await loaded(page);
+      await page.waitForTimeout(600);
+      check(ensSeen.length === 0 && await page.locator('#graph .mg-band').count() === 0, 'by default nothing is requested from the ensemble service and no band is drawn');
+
+      // The maths, on a real recorded response and on made-up runs
+      const pure = await page.evaluate(async (real) => {
+        const E = await import('./js/ensemble.js');
+        const mean = (a) => a.reduce((x, y) => x + y, 0) / a.length;
+        const runs = (n, f) => ({ hourly: { time: [0, 3600], ...Object.fromEntries(Array.from({ length: n }, (_, i) => [i === 0 ? 'temperature_2m' : `temperature_2m_member${String(i).padStart(2, '0')}`, [f(i), f(i)]])) } });
+        const sp = E.spreadFromEnsemble(real, 123);
+        const width = sp.hi.map((h, i) => h - sp.lo[i]);
+        const ten = E.spreadFromEnsemble(runs(10, (i) => i));
+        return {
+          n: sp.time.length, members: sp.members, model: sp.model, fetchedAt: sp.fetchedAt,
+          straddles: sp.lo.every((v, i) => v <= 0 && sp.hi[i] >= 0 && Math.abs(v) < 30 && sp.hi[i] < 30), early: mean(width.slice(0, 24)), later: mean(width.slice(48)),
+          pct: [E.percentile([1, 2, 3, 4, 5], 0.5), E.percentile([1, 2, 3, 4], 0.5), E.percentile([0, 10], 0.1)],
+          few: E.spreadFromEnsemble(runs(9, (i) => i)), ten: [ten.lo[0], ten.hi[0]],
+          unitF: E.deltaToUnit(5, { temp: 'F' }), unitC: E.deltaToUnit(5, { temp: 'C' }),
+          bad: [E.spreadFromEnsemble(null), E.spreadFromEnsemble({ hourly: { time: [0] } })],
+          url: E.spreadUrl({ lat: 39.7061, lon: -105.6975, elevation: 2597 }),
+        };
+      }, fx('om-ensemble-gfs025.json'));
+      check(pure.n === 72 && pure.members === 31 && pure.model === 'gfs025' && pure.fetchedAt === 123 && pure.straddles,
+        `a real recorded ensemble response becomes a compact spread: 72 hours from ${pure.members} runs, the low edge below the median and the high edge above`);
+      check(pure.later > pure.early, `the real spread is wider later than at the start (${pure.early.toFixed(1)} → ${pure.later.toFixed(1)} °C wide)`);
+      check(pure.pct.join() === '3,2.5,1' && pure.few === null && pure.ten.join() === '-3.6,3.6' && pure.bad.every((x) => x === null),
+        'percentiles interpolate; an hour with fewer than 10 runs is left out; empty answers give nothing');
+      check(pure.unitF === 9 && pure.unitC === 5, 'a temperature difference converts to °F as ×9/5, without the +32');
+      check(pure.url.startsWith('https://ensemble-api.open-meteo.com/v1/ensemble?') && pure.url.includes('hourly=temperature_2m') && pure.url.includes('models=gfs025') && pure.url.includes('forecast_days=10') && pure.url.includes('elevation=2597'),
+        'the request asks only for temperature from the GFS ensemble, 10 days, at the place’s altitude');
+
+      // Switch it on in Settings
+      await page.click('#settings-btn');
+      await page.waitForSelector('#settings.is-open');
+      check((await page.locator('#graph-extras input[data-extra="band"]').isChecked()) === false && (await text(page, '#graph-extras')).includes('Range of model runs'), 'Settings offers "Range of model runs", switched off');
+      await page.click('#graph-extras label:has(input[data-extra="band"])');
+      await page.click('#settings-done');
+      await page.waitForFunction(() => document.querySelector('#graph .mg-band'), null, { timeout: 10000 });
+      check(ensSeen.length === 1 && ensSeen[0].hourly === 'temperature_2m' && ensSeen[0].models === 'gfs025' && ensSeen[0].forecast_days === '10' && ensSeen[0].timeformat === 'unixtime' && ensSeen[0].elevation === '2597',
+        `switching it on makes one request (${ensSeen.length}) for temperature, the GFS ensemble and 10 days, at the place’s altitude`);
+      const b = await page.evaluate(() => {
+        const g = window.__wx.state.graph;
+        const rows = [];
+        for (let k = 0; k < g.hours; k++) { const r = g.bandAt(k); if (r) rows.push({ k, ...r }); }
+        const mean = (a) => a.reduce((x, y) => x + y, 0) / a.length;
+        const width = (from, to) => mean(rows.filter((r) => r.k >= from && r.k < to).map((r) => r.hi - r.lo));
+        const ticks = [...document.querySelectorAll('#graph .mg-axis .mg-tick')].map((t) => parseFloat(t.textContent)).filter(Number.isFinite);
+        return {
+          hours: g.hours, covered: rows.length, around: rows.every((r) => r.lo < r.line && r.line < r.hi), day1: width(24, 48), day6: width(144, 168),
+          topTick: Math.max(...ticks), bottomTick: Math.min(...ticks), maxHi: Math.max(...rows.map((r) => r.hi)), minLo: Math.min(...rows.map((r) => r.lo)),
+          title: document.querySelector('#graph .mg-title').textContent.replace(/\s+/g, ' '), paths: document.querySelectorAll('#graph .mg-band').length,
+        };
+      });
+      check(b.covered === b.hours && b.around, `the band covers every hour of the graph (${b.covered} of ${b.hours}), and at each hour the line is between its edges`);
+      check(b.day6 > 2 * b.day1, `it is narrow tomorrow and wide later in the week (${b.day1.toFixed(1)}° → ${b.day6.toFixed(1)}° wide)`);
+      check(b.topTick >= b.maxHi && b.bottomTick <= b.minLo, `the temperature scale grows to include the band (${b.bottomTick}° to ${b.topTick}° for a band of ${b.minLo.toFixed(0)}° to ${b.maxHi.toFixed(0)}°)`);
+      check(b.title.includes('Range of model runs') && b.paths === 1, `the legend names it ("${b.title}")`);
+      const ro = await page.evaluate(() => {
+        const g = window.__wx.state.graph;
+        g.select(30);
+        const r = g.bandAt(30);
+        return { text: document.querySelector('#graph .mg-readout').textContent.replace(/\s+/g, ''), want: `Range${Math.round(r.lo)}–${Math.round(r.hi)}°` };
+      });
+      check(ro.text.includes(ro.want), `tapping an hour reads its range (${ro.want})`);
+      // Metric: the same band, in °C degrees (a °F difference is ×1.8 of a °C difference)
+      const widthAt = () => page.evaluate(() => { const r = window.__wx.state.graph.bandAt(100); return r.hi - r.lo; });
+      const wF = await widthAt();
+      await page.click('#settings-btn');
+      await page.waitForSelector('#settings.is-open');
+      await page.click('[data-preset="metric"]');
+      await page.click('#settings-done');
+      const wC = await widthAt();
+      check(Math.abs(wF / wC - 1.8) < 0.01, `in metric the band is the same size in °C (${wF.toFixed(1)}°F wide = ${wC.toFixed(1)}°C wide)`);
+      await page.click('#settings-btn');
+      await page.waitForSelector('#settings.is-open');
+      await page.click('[data-preset="us"]');
+      await page.click('#settings-done');
+
+      // Saved with the forecast, and fetched at most every 6 hours
+      const saved = await page.evaluate(() => { const k = Object.keys(localStorage).find((x) => x.startsWith('wx.data.')); return JSON.parse(localStorage.getItem(k)).spread?.members; });
+      check(saved === 31, 'the spread is saved with the forecast');
+      await page.evaluate(() => window.__wx.refresh());
+      await page.waitForFunction(() => !window.__wx.state.loading);
+      await page.waitForTimeout(400);
+      check(ensSeen.length === 1 && await page.locator('#graph .mg-band').count() === 1, `refreshing the forecast keeps the band and makes no new request (${ensSeen.length} so far)`);
+      await page.evaluate(() => { window.__wx.state.model.spread.fetchedAt -= 7 * 3600e3; });
+      await page.evaluate(() => window.__wx.refresh());
+      await waitFor(() => ensSeen.length >= 2);
+      check(ensSeen.length === 2, `once the saved spread is over 6 hours old, the next refresh fetches it again (${ensSeen.length} requests)`);
+      await page.reload();
+      await loaded(page);
+      check(await page.locator('#graph .mg-band').count() === 1 && ensSeen.length === 2, 'after a restart the saved spread draws the band straight away, without a request');
+      // Switching it off removes the band and the legend
+      await page.click('#settings-btn');
+      await page.waitForSelector('#settings.is-open');
+      await page.click('#graph-extras label:has(input[data-extra="band"])');
+      await page.click('#settings-done');
+      check(await page.locator('#graph .mg-band').count() === 0 && !(await text(page, '#graph .mg-title')).includes('Range of model runs') && !(await page.evaluate(() => document.querySelector('#graph .mg-readout').textContent.includes('Range'))), 'switched off again: no band, legend or range reading');
+      check(errors.length === 0, `no page errors${errors.length ? `: ${errors.join(' | ')}` : ''}`);
+      await context.close();
+
+      // The service says "too many requests": the graph is as before, with no band and no message
+      {
+        const seen = [];
+        const r = await newPage(browser, { seed: { 'wx.last': { type: 'place', place: GEORGETOWN }, 'wx.layout': layoutWith(true) }, ensSeen: seen, ens: 429 });
+        await r.page.goto(BASE);
+        await loaded(r.page);
+        await waitFor(() => seen.length >= 1);
+        await r.page.waitForTimeout(600);
+        check(seen.length >= 1 && await r.page.locator('#graph .mg-band').count() === 0 && (await text(r.page, '#graph')).includes('Temperature') && !(await text(r.page, '#graph .mg-title')).includes('Range of model runs') && !(await r.page.locator('.empty, .status').allInnerTexts()).join(' ').match(/range|ensemble/i),
+          'when the ensemble service answers 429, the graph is as before: no band, no legend, no message');
+        check(r.errors.length === 0, `no page errors${r.errors.length ? `: ${r.errors.join(' | ')}` : ''}`);
+        await r.context.close();
+      }
+      // The NWS backup has no ensemble: nothing is requested or drawn
+      {
+        const seen = [];
+        const r = await newPage(browser, { seed: { 'wx.last': { type: 'place', place: GEORGETOWN }, 'wx.layout': layoutWith(true) }, ensSeen: seen, omDown: { value: 'network' } });
+        await r.page.goto(BASE);
+        await loaded(r.page);
+        await r.page.waitForFunction(() => window.__wx.state.model?.backup && !window.__wx.state.loading);
+        await r.page.waitForTimeout(600);
+        check(seen.length === 0 && await r.page.locator('#graph .mg-band').count() === 0, 'while the NWS backup is showing, no ensemble request is made and no band is drawn');
+        await r.context.close();
+      }
+      // An answer that arrives after you've moved to another place is ignored
+      {
+        const seen = [];
+        const r = await newPage(browser, { seed: { 'wx.last': { type: 'place', place: GEORGETOWN }, 'wx.favorites': [GEORGETOWN, LONDON], 'wx.layout': layoutWith(true) }, ensSeen: seen, ensDelay: (lat) => (lat > 45 ? 4000 : 700) });
+        await r.page.goto(BASE);
+        await loaded(r.page);
+        await waitFor(() => seen.length >= 1);
+        await r.page.evaluate((place) => window.__wx.select({ type: 'place', place }), LONDON);
+        await r.page.waitForFunction(() => window.__wx.state.model?.place?.lat > 45 && !window.__wx.state.loading, null, { timeout: 15000 });
+        await r.page.waitForTimeout(1800); // Georgetown's answer (700 ms after its request) is in by now; London's is not
+        const mid = await r.page.evaluate(() => ({ spread: !!window.__wx.state.model.spread, band: !!document.querySelector('#graph .mg-band') }));
+        check(!mid.spread && !mid.band, 'a late answer for the place you left is ignored');
+        await r.page.waitForFunction(() => window.__wx.state.model?.spread, null, { timeout: 12000 });
+        const own = await r.page.evaluate(() => Math.max(...window.__wx.state.model.spread.hi));
+        check(own > 20 && seen.length === 2, `London then gets its own spread (${own.toFixed(0)}° at most above the median; ${seen.length} requests in all)`);
+        await r.context.close();
+      }
     }
 
     // A phone with a saved 14-day graph (the old maximum)

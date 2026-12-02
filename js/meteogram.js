@@ -8,6 +8,7 @@ import {
   fmtTemp, fmtWind, fmtPrecip, fmtPressure, fmtSnow, uvCategory,
 } from './format.js';
 import { weatherIconGroup } from './icons.js';
+import { deltaToUnit } from './ensemble.js';
 import { moonFor } from './moon.js';
 
 const AXIS_MIN = 20; // the axis column is as wide as its widest label (measured), within these bounds
@@ -69,15 +70,28 @@ function niceDomain(min, max, target, { floorZero = false, minRange = 0 } = {}) 
   return { lo, hi: hi === lo ? lo + step : hi, ticks, step };
 }
 
-// Axis label fonts (match .mg-tick and .mg-cloud-label in styles.css), for measuring label widths.
-const NUM_FONT = '500 12px "Barlow Condensed", "Barlow", system-ui, sans-serif';
-const LABEL_FONT = '500 9.5px "Barlow", system-ui, sans-serif';
-let measureCtx = null;
-function textWidth(text, font) {
-  measureCtx ||= document.createElement('canvas').getContext('2d');
-  if (!measureCtx) return text.length * 6.5;
-  measureCtx.font = font;
-  return measureCtx.measureText(text).width;
+// Axis label widths are measured on the real text, in the page (the labels use tabular figures and web fonts, which a
+// canvas measurement ignores): the axis column is then exactly as wide as its widest label.
+const FALLBACK_LABEL_PX = 6.5;
+function widestLabel(root, items) {
+  try {
+    const NS = 'http://www.w3.org/2000/svg';
+    const svg = document.createElementNS(NS, 'svg');
+    svg.setAttribute('aria-hidden', 'true');
+    svg.style.cssText = 'position:absolute;visibility:hidden;width:0;height:0;overflow:visible';
+    for (const { text, cls } of items) {
+      const t = document.createElementNS(NS, 'text');
+      t.setAttribute('class', `mg-tick${cls}`);
+      t.textContent = text;
+      svg.appendChild(t);
+    }
+    root.appendChild(svg);
+    const widths = [...svg.querySelectorAll('text')].map((t) => t.getBBox().width);
+    svg.remove();
+    const widest = Math.max(0, ...widths);
+    if (widest > 0) return widest;
+  } catch { /* fall through */ }
+  return Math.max(0, ...items.map((i) => i.text.length * FALLBACK_LABEL_PX));
 }
 
 function linePath(xs, ys) {
@@ -209,8 +223,16 @@ export function renderMeteogram(root, model, units, { now = Date.now(), panels: 
   const uvv = idx.map((i) => H.uv[i]);
   const valid = (a) => a.filter((v) => v != null && !Number.isNaN(v));
 
+  // Confidence band ("Range of model runs"): the line plus and minus how far the ensemble's 10th and 90th
+  // percentiles lie from its median, in the hours the ensemble covers.
+  const spread = extras.band && pT ? model.spread : null;
+  const spreadAt = spread ? new Map(spread.time.map((t, j) => [t, j])) : null;
+  const bandLo = idx.map((i, k) => { const j = spreadAt?.get(H.time[i]); return j == null || temp[k] == null ? null : temp[k] + deltaToUnit(spread.lo[j], units); });
+  const bandHi = idx.map((i, k) => { const j = spreadAt?.get(H.time[i]); return j == null || temp[k] == null ? null : temp[k] + deltaToUnit(spread.hi[j], units); });
+  const hasBand = bandLo.some((v) => v != null);
+
   // Scales
-  const tv = extras.feels ? [...valid(temp), ...valid(feels)] : valid(temp);
+  const tv = [...valid(temp), ...(extras.feels ? valid(feels) : []), ...(hasBand ? [...valid(bandLo), ...valid(bandHi)] : [])];
   const tSpan = Math.max(...tv) - Math.min(...tv);
   const tD = niceDomain(Math.min(...tv) - tSpan * 0.08, Math.max(...tv) + tSpan * 0.15, 4, { minRange: units.temp === 'F' ? 20 : 10 });
   const yT = (v) => pT.bottom - ((v - tD.lo) / (tD.hi - tD.lo)) * (pT.bottom - pT.plotTop);
@@ -294,8 +316,8 @@ export function renderMeteogram(root, model, units, { now = Date.now(), panels: 
   if (pR) axisLabels(rTicks, yR, (v) => (v === 0 ? '0' : `${v > 0 ? '+' : '−'}${inHg ? Math.abs(v).toFixed(1) : Math.abs(v)}`));
   const cloudLabels = pP ? [...(extras.pop ? ['Chance'] : []), ...(layered ? ['High', 'Mid', 'Low'] : ['Cloud'])]
     .map((text, r) => ({ text, y: pP.cloudTop + r * pP.cloudRow + 8.5, cls: ' mg-cloud-label' })) : [];
-  const axisW = Math.round(Math.min(AXIS_MAX, Math.max(AXIS_MIN,
-    Math.max(...ticksOf.map((t) => textWidth(t.text, NUM_FONT)), ...cloudLabels.map((t) => textWidth(t.text, LABEL_FONT)), 0) + AXIS_GAP)));
+  const widest = widestLabel(root, [...ticksOf.map((t) => ({ text: t.text, cls: '' })), ...cloudLabels.map((t) => ({ text: t.text, cls: ' mg-cloud-label' }))]);
+  const axisW = Math.ceil(Math.min(AXIS_MAX, Math.max(AXIS_MIN, widest + AXIS_GAP)));
 
   const visibleW = containerW - axisW;
   const pxh = Math.max(4, visibleW / hoursVisible);
@@ -375,8 +397,20 @@ export function renderMeteogram(root, model, units, { now = Date.now(), panels: 
     if (tLine) {
       const firstX = xs[0], lastX = xs[xs.length - 1];
       g += `<path class="mg-temp-fill" d="${tLine}L${f1(lastX)} ${pT.bottom}L${f1(firstX)} ${pT.bottom}Z" fill="url(#${gradId})"/>`;
-      g += `<path class="mg-line mg-temp-line" d="${tLine}"/>`;
     }
+    if (hasBand) {
+      // One shape per run of consecutive hours: along the top edge, then back along the bottom edge.
+      for (let k = 0; k < N; k++) {
+        if (bandHi[k] == null) continue;
+        let e = k;
+        while (e + 1 < N && bandHi[e + 1] != null) e++;
+        const top = [], bottom = [];
+        for (let m = k; m <= e; m++) { top.push(`${f1(xs[m])} ${f1(yT(bandHi[m]))}`); bottom.push(`${f1(xs[m])} ${f1(yT(bandLo[m]))}`); }
+        g += `<path class="mg-band" d="M${top.join('L')}L${bottom.reverse().join('L')}Z"/>`;
+        k = e;
+      }
+    }
+    if (tLine) g += `<path class="mg-line mg-temp-line" d="${tLine}"/>`;
     if (extras.feels) {
       const fLine = linePath(xs, feels.map((v) => (v == null ? null : yT(v))));
       if (fLine) g += `<path class="mg-line mg-feels" d="${fLine}"/>`;
@@ -547,7 +581,7 @@ export function renderMeteogram(root, model, units, { now = Date.now(), panels: 
   // ---- Titles with legends (HTML, fixed over the scroll area) ----
   const sw = (cls) => `<span class="mg-sw ${cls}" aria-hidden="true"></span>`;
   const titleHtml = {
-    temp: `Temperature (${U.temp})${extras.feels ? ` <span class="mg-leg">${sw('sw-line sw-temp')}Temp ${sw('sw-line sw-feels')}Feels like</span>` : ''}`,
+    temp: `Temperature (${U.temp})${extras.feels || hasBand ? ` <span class="mg-leg">${extras.feels ? `${sw('sw-line sw-temp')}Temp ${sw('sw-line sw-feels')}Feels like` : ''}${hasBand ? `${extras.feels ? ' ' : ''}${sw('sw-band')}Range of model runs` : ''}</span>` : ''}`,
     precip: `Precip (${U.precip}/h)<span class="mg-key">${sw('sw-rain')}Rain ${sw('sw-showers')}Showers ${sw('sw-snow')}Snow <span class="mg-star-key" aria-hidden="true">★</span><span class="sr-only">(a star marks hours with snow)</span> ${sw('sw-cloud')}Cloud cover</span>`,
     wind: `Wind (${U.wind}) <span class="mg-leg">${sw('sw-line sw-wind')}Speed ${sw('sw-line sw-gust')}Gusts</span>`,
     pressure: `Pressure (${U.pressure})`,
@@ -624,7 +658,8 @@ export function renderMeteogram(root, model, units, { now = Date.now(), panels: 
     const item = (label, value) => `<span><em>${label}</em>${value}</span>`;
     const groups = {
       temp: () => item('Temp', fmtTemp(v.temp, units))
-        + (extras.feels && v.feels != null ? item('Feels like', fmtTemp(v.feels, units)) : ''),
+        + (extras.feels && v.feels != null ? item('Feels like', fmtTemp(v.feels, units)) : '')
+        + (bandLo[k] != null ? item('Range', `${Math.round(bandLo[k])}–${Math.round(bandHi[k])}°`) : ''),
       precip: () => item('Precip', `${fmtPrecip(total, units)}${extras.pop && H.pop[i] != null ? ` · ${H.pop[i]}%` : ''}`)
         + (snowCm > 0 ? item('Snow', fmtSnow(snowCm, units)) : '')
         + item('Cloud', layered ? `L ${H.cloudLow[i] ?? '–'} · M ${H.cloudMid[i] ?? '–'} · H ${H.cloudHigh[i] ?? '–'}%` : `${H.cloudTotal?.[i] ?? '–'}%`),
@@ -692,6 +727,9 @@ export function renderMeteogram(root, model, units, { now = Date.now(), panels: 
     get pxPerHour() { return pxh; },
     hours: N,
     fit: L.fit, // plot-height scale (1 unless fitted to a full-screen height)
+    /** The confidence band at hour k, in display units: { lo, line, hi }; null when it isn't drawn there. */
+    bandAt: (k) => (bandLo[k] == null ? null : { lo: bandLo[k], line: temp[k], hi: bandHi[k] }),
+    hasBand,
     destroy() { root.innerHTML = ''; },
   };
 }
