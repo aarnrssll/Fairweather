@@ -24,7 +24,7 @@ jobs:
     runs-on: ubuntu-latest
     environment:
       name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
+      url: ${{ steps.deployment.outputs.page_url || steps.deployment-retry.outputs.page_url }}
     steps:
       - uses: actions/checkout@v5
       - name: Collect the app files
@@ -40,5 +40,15 @@ jobs:
       - uses: actions/upload-pages-artifact@v4
         with:
           path: _site
+      # GitHub sometimes hasn't registered the just-uploaded files when the deploy looks for them
+      # ("No artifacts named github-pages were found"). Retry once after a short wait; if that also
+      # fails, the job fails as usual.
       - id: deployment
+        uses: actions/deploy-pages@v4
+        continue-on-error: true
+      - name: Wait before retrying the deploy
+        if: steps.deployment.outcome == 'failure'
+        run: sleep 20
+      - id: deployment-retry
+        if: steps.deployment.outcome == 'failure'
         uses: actions/deploy-pages@v4
