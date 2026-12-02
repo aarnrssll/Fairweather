@@ -233,7 +233,6 @@ function render() {
         <button class="icon-btn graph-expand" type="button"></button>
       </div>
       <div id="graph"></div>
-      <p class="graph-hint">Turn your phone sideways for a wider view (Portrait Orientation Lock must be off).</p>
     </section>`,
     daily: () => `<section class="card" data-section="daily" aria-labelledby="daily-h">
       <h2 id="daily-h">7-day forecast</h2>

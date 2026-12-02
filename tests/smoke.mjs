@@ -924,7 +924,6 @@ async function main() {
       const g = () => page.evaluate(() => {
         const el = document.getElementById('graph');
         const card = document.querySelector('.graph-card').getBoundingClientRect();
-        const hint = document.querySelector('.graph-hint');
         const sc = el.querySelector('.mg-scroll');
         const st = window.__wx.state.graph;
         return {
@@ -934,16 +933,17 @@ async function main() {
           hoursAcross: sc.clientWidth / st.pxPerHour, firstHour: sc.scrollLeft / st.pxPerHour,
           mgH: el.querySelector('.mg').offsetHeight, scrolls: el.scrollHeight > el.clientHeight + 1,
           fills: Math.abs(el.scrollHeight - el.clientHeight) <= 2,
-          hint: !!hint && getComputedStyle(hint).display !== 'none',
+          hint: /Turn your phone|Orientation Lock/.test(document.querySelector('.graph-card').innerText),
           label: document.querySelector('.graph-expand').getAttribute('aria-label'),
         };
       });
       const inline = await g();
-      check(!inline.full && inline.fit === 1 && !inline.hint && inline.label === 'Full screen graph', 'the graph starts on the main screen at its normal size, with a Full screen button');
+      check(!inline.full && inline.fit === 1 && inline.label === 'Full screen graph', 'the graph starts on the main screen at its normal size, with a Full screen button');
       await page.click('.graph-expand');
       const port = await g();
       check(port.full && port.covers && port.label === 'Close full screen graph', 'the button opens the graph full screen, covering the page');
-      check(port.fills && port.fit !== 1 && port.hint, `in portrait the panels are fitted to the screen height (×${port.fit.toFixed(2)}), with a hint to turn the phone`);
+      check(port.fills && port.fit !== 1, `in portrait the panels are fitted to the screen height (×${port.fit.toFixed(2)})`);
+      check(!port.hint, 'no "turn your phone" text is shown in full screen');
       // Pick an hour and scroll a bit, then "rotate"
       await page.evaluate(() => { window.__wx.state.graph.select(30); document.querySelector('#graph .mg-scroll').scrollLeft = 20 * window.__wx.state.graph.pxPerHour; });
       const before = await g();
@@ -952,7 +952,7 @@ async function main() {
       const land = await g();
       check(land.full && land.covers, 'turned sideways, it stays full screen');
       check(Math.round(land.hoursAcross) >= 66 && Math.round(land.hoursAcross) <= 72, `turned sideways, the graph redraws wider (${Math.round(before.hoursAcross)} → ${Math.round(land.hoursAcross)} hours across)`);
-      check(land.fit < port.fit && land.fit >= 0.6 && land.scrolls && !land.hint, `turned sideways, panels shrink (×${land.fit.toFixed(2)}) and scroll up and down for the rest; the hint is hidden`);
+      check(land.fit < port.fit && land.fit >= 0.6 && land.scrolls && !land.hint, `turned sideways, panels shrink (×${land.fit.toFixed(2)}) and scroll up and down for the rest`);
       check(land.selected === 30 && Math.abs(land.firstHour - before.firstHour) < 1, `the selected hour and the part in view are kept (hour ${land.selected}, from hour ${land.firstHour.toFixed(1)})`);
       await shot(page, 'graph-full-landscape');
       await page.setViewportSize({ width: 390, height: 664 });
