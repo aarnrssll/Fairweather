@@ -26,7 +26,9 @@ last forecast it loaded.
     steady (within 1 hPa, the same rule as the pressure tile). A change of 6 hPa (0.18 inHg) or more in 3 hours
     is labeled "fast"; fast falls often come before storms and wind
 
-  Tap the graph to read every value for that hour; scroll sideways to see the whole week.
+  Tap the graph to read every value for that hour (at "Now" it shows the same values as the tiles); scroll sideways
+  to see the whole week. A one-time hint says so, and the right edge fades while there's more to scroll to. The
+  daily highs and lows on the graph are the same numbers as the 7-day list.
   **Full screen:** the button next to "Forecast graph" opens it full screen, with the panels fitted to the
   screen height. Turn the phone sideways for a wider view (about 3 days across); this needs Portrait
   Orientation Lock off, since iPhone doesn't let web apps rotate themselves. The selected hour and the part
@@ -34,8 +36,8 @@ last forecast it loaded.
 - **Moon:** phase-accurate moon icons everywhere (flipped for the southern hemisphere), and a moon icon for each day in
   the 7-day forecast (data from Open-Meteo).
 - **Radar map:** the last 2 hours of radar around the place, with play/pause, a time slider and a
-  full-screen mode you can pan and zoom. NOAA/NWS radar for the lower 48 states, RainViewer elsewhere.
-- **7-day forecast.** Tap a day to read the National Weather Service forecast text.
+  full-screen mode you can pan and zoom (tap the map or the full-screen button to open it). NOAA/NWS radar for the lower 48 states, RainViewer elsewhere.
+- **7-day forecast.** Tap a day (the chevron shows it opens) to read the National Weather Service forecast text.
 - **Severe weather alerts** (US) as a banner; tap for full details and instructions.
 - **Locations:** use your current location, search by city, "City, State" or ZIP code, and save
   **favorites**. Swipe left or right to move between them. Favorites are stored on the phone.
@@ -81,10 +83,16 @@ last forecast it loaded.
 
 The map uses [Leaflet](https://leafletjs.com/) 1.9.4, included in `vendor/leaflet` (BSD-2-Clause).
 
+Under the condition tiles, a source line says where "now" comes from ("Station KBJC · 12 min ago", "Model
+estimate", "Forecast for this hour" or "NWS forecast"), with a note there when NWS data didn't load.
+
 ## Install on your iPhone
 1. Open **https://aarnrssll.github.io/Fairweather/** in Safari.
 2. Tap the **Share** button, then **Add to Home Screen**.
 3. Open it from the new icon. Allow location access when asked if you want "Current location".
+
+The welcome screen's install help adapts to the device: Safari steps on iPhone/iPad, Chrome steps on Android, and
+Chrome/Edge steps on a computer.
 
 ## Publishing (one-time setup)
 The site deploys to GitHub Pages automatically on every push to `main` (`.github/workflows/pages.yml`).

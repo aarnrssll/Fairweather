@@ -14,6 +14,7 @@ const AXIS_W = 46;
 const HEADER_H = 40;
 const TITLE_H = 20;
 const BOTTOM_H = 24;
+const KEY_H = 14; // second title line holding a key (Precipitation)
 const FIT_MIN = 0.6; // full screen: plot areas never shrink below 60% of their normal height…
 const FIT_MAX = 1.8; // …or grow past 180%
 const HOUR = 3600 * 1000;
@@ -140,7 +141,8 @@ export function renderMeteogram(root, model, units, { now = Date.now(), panels: 
     temp: (yy, h) => ({ iconTop: yy, plotTop: yy + 26, bottom: yy + 26 + h }),
     precip: (yy, h) => {
       const strip = ((layered ? 3 : 1) + (extras.pop ? 1 : 0)) * 11; // optional "chance" row above the cloud rows
-      return { cloudTop: yy, cloudRow: 11, plotTop: yy + strip + 6, bottom: yy + strip + 6 + h };
+      const k = KEY_H; // the key sits on a second title line (it doesn't fit beside the title on a phone)
+      return { cloudTop: yy + k, cloudRow: 11, plotTop: yy + k + strip + 6, bottom: yy + k + strip + 6 + h };
     },
     wind: (yy, h) => ({ arrowTop: yy, plotTop: yy + 20, bottom: yy + 20 + h }),
     pressure: (yy, h) => ({ plotTop: yy, bottom: yy + h }),
@@ -212,7 +214,23 @@ export function renderMeteogram(root, model, units, { now = Date.now(), panels: 
   const yW = (v) => pW.bottom - (v / wD.hi) * (pW.bottom - pW.plotTop);
 
   const bv = valid(press).length ? valid(press) : [units.pressure === 'inHg' ? 29.9 : 1013];
-  const bD = niceDomain(Math.min(...bv), Math.max(...bv), 3, { minRange: units.pressure === 'inHg' ? 0.3 : 10 });
+  // Fitted to the data with fine steps (0.1 inHg / 2 hPa where they fit, at most 5 steps), so changes show
+  // instead of a flat line at the edge of a wide scale.
+  const bD = (() => {
+    const inHgP = units.pressure === 'inHg';
+    let lo = Math.min(...bv), hi = Math.max(...bv);
+    const minRange = inHgP ? 0.3 : 10;
+    if (hi - lo < minRange) { const mid = (hi + lo) / 2; lo = mid - minRange / 2; hi = mid + minRange / 2; }
+    for (const step of inHgP ? [0.1, 0.2, 0.5, 1] : [2, 5, 10, 20, 50]) {
+      const a = Math.floor(lo / step + 1e-9) * step, b = Math.ceil(hi / step - 1e-9) * step;
+      if ((b - a) / step <= 5 + 1e-9) {
+        const ticks = [];
+        for (let v = a; v <= b + step / 1e6; v += step) ticks.push(Math.round(v / step) * step);
+        return { lo: a, hi: b, ticks, step };
+      }
+    }
+    return niceDomain(lo, hi, 3);
+  })();
   const yB = (v) => pB.bottom - ((v - bD.lo) / (bD.hi - bD.lo)) * (pB.bottom - pB.plotTop);
 
   const hTicks = [0, 50, 100];
@@ -259,13 +277,16 @@ export function renderMeteogram(root, model, units, { now = Date.now(), panels: 
   let g = '';
   const end = t0 + N * HOUR;
 
+  // Top of a panel's drawing area, below its title (icon row, cloud rows, arrows or the plot itself)
+  const bandTop = (p) => ({ temp: p.iconTop, precip: p.cloudTop, wind: p.arrowTop, snowdepth: p.labelTop }[p.key] ?? p.plotTop);
+
   // Daytime shading in each panel
   for (const d of model.daily) {
     if (d.sunset < t0 || d.sunrise > end) continue;
     const xa = Math.max(0, x(d.sunrise));
     const xb = Math.min(W, x(d.sunset));
     for (const p of panels) {
-      const top = p.key === 'temp' ? p.iconTop : p.key === 'precip' ? p.cloudTop : p.key === 'wind' ? p.arrowTop : p.plotTop;
+      const top = bandTop(p);
       g += `<rect class="mg-day" x="${f1(xa)}" y="${top}" width="${f1(xb - xa)}" height="${p.bottom - top}"/>`;
     }
   }
@@ -339,8 +360,12 @@ export function renderMeteogram(root, model, units, { now = Date.now(), panels: 
         if (loK < 0 || temp[k] < temp[loK]) loK = k;
       }
       const clampX = (v) => Math.min(Math.max(v, 12), W - 12);
-      if (hiK >= 0) g += `<text class="mg-hilo" x="${f1(clampX(xs[hiK]))}" y="${f1(yT(temp[hiK]) - 7)}" text-anchor="middle">${Math.round(temp[hiK])}</text>`;
-      if (loK >= 0 && loK !== hiK) g += `<text class="mg-hilo" x="${f1(clampX(xs[loK]))}" y="${f1(yT(temp[loK]) + 16)}" text-anchor="middle">${Math.round(temp[loK])}</text>`;
+      // The numbers are the day's high and low from the daily forecast, the same as the 7-day list;
+      // they sit at the hours with the highest and lowest hourly temperature.
+      const dHi = d.high != null ? convTemp(d.high, units) : temp[hiK];
+      const dLo = d.low != null ? convTemp(d.low, units) : temp[loK];
+      if (hiK >= 0) g += `<text class="mg-hilo mg-hi" x="${f1(clampX(xs[hiK]))}" y="${f1(yT(temp[hiK]) - 7)}" text-anchor="middle">${Math.round(dHi)}</text>`;
+      if (loK >= 0 && loK !== hiK) g += `<text class="mg-hilo mg-lo" x="${f1(clampX(xs[loK]))}" y="${f1(yT(temp[loK]) + 16)}" text-anchor="middle">${Math.round(dLo)}</text>`;
     }
     // Weather icons
     const iconEvery = pxh * 3 >= 24 ? 3 : 6;
@@ -470,15 +495,15 @@ export function renderMeteogram(root, model, units, { now = Date.now(), panels: 
     g += `<path class="mg-line mg-freezelvl" d="${linePath(xs, frz.map((v) => (v == null ? null : yF(v))))}"/>`;
   }
 
-  // Now marker
+  // Now marker: one segment per panel, so it doesn't run through the panel titles
   if (now >= t0 && now <= end) {
     const xn = x(now);
-    g += `<line class="mg-now" x1="${f1(xn)}" x2="${f1(xn)}" y1="${HEADER_H - 6}" y2="${totalH - BOTTOM_H}"/>`;
+    for (const p of panels) g += `<line class="mg-now" x1="${f1(xn)}" x2="${f1(xn)}" y1="${bandTop(p)}" y2="${p.bottom}"/>`;
   }
 
-  // Selection (crosshair + markers), positioned by select()
+  // Selection (crosshair + markers), positioned by select(); the crosshair is also drawn per panel
   g += `<g class="mg-sel" id="${id}-sel">
-    <line class="mg-cross" x1="0" x2="0" y1="${HEADER_H - 6}" y2="${totalH - BOTTOM_H}"/>
+    ${panels.map((p) => `<line class="mg-cross" x1="0" x2="0" y1="${bandTop(p)}" y2="${p.bottom}"/>`).join('')}
     <circle class="mg-dot mg-dot-temp" r="4.5"/><circle class="mg-dot mg-dot-wind" r="4.5"/>
     <circle class="mg-dot mg-dot-gust" r="4.5"/><circle class="mg-dot mg-dot-press" r="4.5"/>
     <circle class="mg-dot mg-dot-feels" r="4.5"/><circle class="mg-dot mg-dot-hum" r="4.5"/><circle class="mg-dot mg-dot-uv" r="4.5"/>
@@ -489,9 +514,9 @@ export function renderMeteogram(root, model, units, { now = Date.now(), panels: 
   let a = '';
   const axisLabels = (ticks, yf, fmt) => ticks.map((v) => `<text class="mg-tick" x="${AXIS_W - 6}" y="${f1(yf(v) + 3.5)}" text-anchor="end">${fmt(v)}</text>`).join('');
   if (pT) a += axisLabels(tD.ticks, yT, (v) => `${Math.round(v)}°`);
-  if (pP) a += axisLabels(pD.ticks.filter((v) => v > 0 || pD.ticks.length < 3), yP, (v) => (units.precip === 'in' ? (v >= 1 ? v.toFixed(1) : v.toFixed(2).replace(/^0/, '')) : (v % 1 ? v.toFixed(1) : v)));
+  if (pP) a += axisLabels(pD.ticks, yP, (v) => (v === 0 ? '0' : units.precip === 'in' ? (v >= 1 ? v.toFixed(1) : v.toFixed(2).replace(/^0/, '')) : (v % 1 ? v.toFixed(1) : v)));
   if (pW) a += axisLabels(wD.ticks, yW, (v) => Math.round(v));
-  if (pB) a += axisLabels(bD.ticks, yB, (v) => (units.pressure === 'inHg' ? v.toFixed(1) : Math.round(v)));
+  if (pB) a += axisLabels(bD.ticks, yB, (v) => (units.pressure === 'inHg' ? v.toFixed(bD.step < 0.1 ? 2 : 1) : Math.round(v)));
   if (pH) a += axisLabels(hTicks, yH, (v) => `${v}%`);
   if (pU) a += axisLabels(uTicks, yU, (v) => v);
   if (pS) a += axisLabels(sD.ticks, yS, (v) => (v % 1 ? v.toFixed(1) : v));
@@ -505,7 +530,7 @@ export function renderMeteogram(root, model, units, { now = Date.now(), panels: 
   const sw = (cls) => `<span class="mg-sw ${cls}" aria-hidden="true"></span>`;
   const titleHtml = {
     temp: `Temperature (${U.temp})${extras.feels ? ` <span class="mg-leg">${sw('sw-line sw-temp')}Temp ${sw('sw-line sw-feels')}Feels like</span>` : ''}`,
-    precip: `Precip (${U.precip}/h) <span class="mg-leg">${sw('sw-rain')}Rain ${sw('sw-showers')}Showers ${sw('sw-snow')}Snow</span>`,
+    precip: `Precip (${U.precip}/h)<span class="mg-key">${sw('sw-rain')}Rain ${sw('sw-showers')}Showers ${sw('sw-snow')}Snow <span class="mg-star-key" aria-hidden="true">★</span><span class="sr-only">(a star marks hours with snow)</span> ${sw('sw-cloud')}Cloud cover</span>`,
     wind: `Wind (${U.wind}) <span class="mg-leg">${sw('sw-line sw-wind')}Speed ${sw('sw-line sw-gust')}Gusts</span>`,
     pressure: `Pressure (${U.pressure})`,
     humidity: 'Humidity (%)',
@@ -515,7 +540,7 @@ export function renderMeteogram(root, model, units, { now = Date.now(), panels: 
     freeze: `Freezing level (${U.elevation})${elev != null ? ` <span class="mg-leg">${sw('sw-line sw-elev')}This place ${fmtElevation(model.elevation, units)}</span>` : ''}`,
   };
   // In display order, so screen readers read them top to bottom.
-  const titles = panels.map((p) => `<div class="mg-title" style="top:${p.titleTop}px">${titleHtml[p.key]}</div>`).join('');
+  const titles = panels.map((p) => `<div class="mg-title${p.key === 'precip' ? ' mg-title-2' : ''}" style="top:${p.titleTop}px">${titleHtml[p.key]}</div>`).join('');
 
   root.innerHTML = `
     <div class="mg-readout" id="${id}-readout" aria-live="polite"></div>
@@ -526,6 +551,7 @@ export function renderMeteogram(root, model, units, { now = Date.now(), panels: 
         <svg class="mg-plot" id="${id}-plot" width="${W}" height="${totalH}">${g}</svg>
       </div>
       ${titles}
+      <div class="mg-fade" aria-hidden="true"></div>
     </div>`;
 
   const scroller = root.querySelector(`#${id}-scroll`);
@@ -543,20 +569,31 @@ export function renderMeteogram(root, model, units, { now = Date.now(), panels: 
     el.setAttribute('cy', f1(yf(v)));
   }
 
+  // At "Now", show the current conditions (the same values as the tiles); other hours are forecast.
+  const cur = model.current;
+  const pick = (c, h) => (c != null ? c : h);
+
   function select(k) {
     k = Math.max(0, Math.min(N - 1, k));
     current = k;
     const i = idx[k];
+    const c = k === nowK && cur ? cur : null;
+    const v = {
+      temp: pick(c?.tempC, H.temp[i]), feels: pick(c?.feelsC, H.feels[i]), wind: pick(c?.windKmh, H.wind[i]),
+      gust: pick(c?.gustKmh, H.gust[i]), dir: pick(c?.windDir, H.windDir[i]), pressure: pick(c?.pressure, H.pressure[i]),
+      humidity: pick(c?.humidity, H.humidity[i]),
+    };
     const cx = xs[k];
-    const line = sel.querySelector('.mg-cross');
-    line.setAttribute('x1', f1(cx));
-    line.setAttribute('x2', f1(cx));
-    setDot('.mg-dot-temp', k, pT ? temp[k] : null, yT);
-    setDot('.mg-dot-wind', k, pW ? wind[k] : null, yW);
-    setDot('.mg-dot-gust', k, pW ? gust[k] : null, yW);
-    setDot('.mg-dot-press', k, pB ? press[k] : null, yB);
-    setDot('.mg-dot-feels', k, pT && extras.feels ? feels[k] : null, yT);
-    setDot('.mg-dot-hum', k, pH ? hum[k] : null, yH);
+    for (const line of sel.querySelectorAll('.mg-cross')) {
+      line.setAttribute('x1', f1(cx));
+      line.setAttribute('x2', f1(cx));
+    }
+    setDot('.mg-dot-temp', k, pT ? convTemp(v.temp, units) : null, yT);
+    setDot('.mg-dot-wind', k, pW ? convWind(v.wind, units) : null, yW);
+    setDot('.mg-dot-gust', k, pW ? convWind(v.gust, units) : null, yW);
+    setDot('.mg-dot-press', k, pB ? convPressure(v.pressure, units) : null, yB);
+    setDot('.mg-dot-feels', k, pT && extras.feels ? convTemp(v.feels, units) : null, yT);
+    setDot('.mg-dot-hum', k, pH ? v.humidity : null, yH);
     setDot('.mg-dot-uv', k, pU ? uvv[k] : null, yU);
     setDot('.mg-dot-snowd', k, pS ? snowD[k] : null, yS);
     setDot('.mg-dot-frz', k, pF ? frz[k] : null, yF);
@@ -568,14 +605,14 @@ export function renderMeteogram(root, model, units, { now = Date.now(), panels: 
     // Only values for graphs that are switched on, in the same order as the graphs.
     const item = (label, value) => `<span><em>${label}</em>${value}</span>`;
     const groups = {
-      temp: () => item('Temp', fmtTemp(H.temp[i], units))
-        + (extras.feels && H.feels[i] != null ? item('Feels like', fmtTemp(H.feels[i], units)) : ''),
+      temp: () => item('Temp', fmtTemp(v.temp, units))
+        + (extras.feels && v.feels != null ? item('Feels like', fmtTemp(v.feels, units)) : ''),
       precip: () => item('Precip', `${fmtPrecip(total, units)}${extras.pop && H.pop[i] != null ? ` · ${H.pop[i]}%` : ''}`)
         + (snowCm > 0 ? item('Snow', fmtSnow(snowCm, units)) : '')
         + item('Cloud', layered ? `L ${H.cloudLow[i] ?? '–'} · M ${H.cloudMid[i] ?? '–'} · H ${H.cloudHigh[i] ?? '–'}%` : `${H.cloudTotal?.[i] ?? '–'}%`),
-      wind: () => item('Wind', `${fmtWind(H.wind[i], units)} ${compass(H.windDir[i])}`) + item('Gusts', fmtWind(H.gust[i], units)),
-      pressure: () => item('Pressure', fmtPressure(H.pressure[i], units)),
-      humidity: () => (H.humidity[i] != null ? item('Humidity', `${Math.round(H.humidity[i])}%`) : '')
+      wind: () => item('Wind', `${fmtWind(v.wind, units)} ${compass(v.dir)}`) + item('Gusts', fmtWind(v.gust, units)),
+      pressure: () => item('Pressure', fmtPressure(v.pressure, units)),
+      humidity: () => (v.humidity != null ? item('Humidity', `${Math.round(v.humidity)}%`) : '')
         + (H.dew[i] != null ? item('Dew point', fmtTemp(H.dew[i], units)) : ''),
       uv: () => (H.uv[i] != null ? item('UV', `${Math.round(H.uv[i])} · ${uvCategory(H.uv[i])}`) : ''),
       snowdepth: () => (H.snowDepth?.[i] != null ? item('Snow depth', fmtSnow(H.snowDepth[i], units)) : ''),
@@ -620,12 +657,16 @@ export function renderMeteogram(root, model, units, { now = Date.now(), panels: 
       h.el.setAttribute('transform', `translate(${f1(pos)} 0)`);
     }
   }
-  scroller.addEventListener('scroll', placeHeaders, { passive: true });
+  // Fade the right edge while there's more graph to scroll to.
+  const fade = root.querySelector('.mg-fade');
+  const updateFade = () => { fade.hidden = scroller.scrollLeft + scroller.clientWidth >= scroller.scrollWidth - 2; };
+  scroller.addEventListener('scroll', () => { placeHeaders(); updateFade(); }, { passive: true });
 
   select(nowK);
   // Start with "now" near the left edge, a few hours of history visible.
   scroller.scrollLeft = Math.max(0, xs[nowK] - visibleW * 0.12);
   placeHeaders();
+  updateFade();
 
   return {
     select,

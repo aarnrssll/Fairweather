@@ -12,7 +12,7 @@ import { createLocationsSheet } from './locations-sheet.js';
 import { applyTheme } from './theme.js';
 import { setupGestures } from './gestures.js';
 import { watchForUpdates } from './updates.js';
-import { isInstalled, showInstallSteps } from './install.js';
+import { isInstalled, showInstallSteps, installLinkText } from './install.js';
 import { BUILD } from './version.js';
 import { weatherIcon, ICON } from './icons.js';
 import { timeAgo, escapeHtml } from './format.js';
@@ -232,6 +232,7 @@ function render() {
         <h2 id="graph-h">Forecast graph</h2>
         <button class="icon-btn graph-expand" type="button"></button>
       </div>
+      <p class="graph-tip" id="graph-tip"${settings.graphHintSeen() ? ' hidden' : ''}>Tap the graph to see any hour · swipe it for more days</p>
       <div id="graph"></div>
     </section>`,
     daily: () => `<section class="card" data-section="daily" aria-labelledby="daily-h">
@@ -247,6 +248,15 @@ function render() {
     <footer class="foot">${footerHtml(m)}</footer>`;
   if (shown.includes('graph')) {
     main.querySelector('.graph-expand').addEventListener('click', () => setGraphFull(!state.graphFull));
+    // The hint goes away for good after the first tap or scroll on the graph.
+    const tip = main.querySelector('#graph-tip');
+    if (!tip.hidden) {
+      const graphEl = main.querySelector('#graph');
+      const seen = () => { tip.hidden = true; settings.setGraphHintSeen(); };
+      // A swipe starts with a pointerdown too; wheel covers trackpads. (Not 'scroll': the app scrolls the graph itself.)
+      graphEl.addEventListener('pointerdown', seen, { once: true });
+      graphEl.addEventListener('wheel', seen, { once: true, passive: true });
+    }
     setGraphFull(state.graphFull, { redraw: false });
     drawGraph();
   } else {
@@ -371,7 +381,7 @@ function welcomeHtml() {
     <p>The forecast, without the subscription.</p>
     <button class="btn" id="welcome-locate" type="button">${ICON.locate} Use my location</button>
     <button class="btn btn-secondary" id="welcome-search" type="button">${ICON.search} Search for a place</button>
-    ${isInstalled() ? '' : '<button class="text-btn welcome-install" id="welcome-install" type="button">How to add Fairweather to your Home Screen</button>'}
+    ${isInstalled() ? '' : `<button class="text-btn welcome-install" id="welcome-install" type="button">${installLinkText()}</button>`}
     <p class="welcome-error" id="welcome-error" hidden></p>
   </div>`;
 }

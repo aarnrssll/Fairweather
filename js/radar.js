@@ -95,6 +95,11 @@ function createRadar(el, place, tz, id) {
     tap: false,
   });
   map.attributionControl.setPrefix(false);
+  // Inline, the map can't be panned (so the page scrolls normally) and has no +/− buttons; tapping it opens
+  // full screen, where zoom and pan work. Links in the credit line still work as links.
+  mapEl.addEventListener('click', (e) => {
+    if (!root.classList.contains('is-full') && !e.target.closest('a')) setFull(true);
+  });
   map.createPane('radar').style.zIndex = 350;
   const labelsPane = map.createPane('labels');
   labelsPane.style.zIndex = 450;

@@ -12,7 +12,7 @@
 import { read, write } from './storage.js';
 import { UNIT_PRESETS } from './format.js';
 
-const K = { version: 'wx.settingsVersion', units: 'wx.units', theme: 'wx.theme', layout: 'wx.layout' };
+const K = { version: 'wx.settingsVersion', units: 'wx.units', theme: 'wx.theme', layout: 'wx.layout', graphHint: 'wx.graphHintSeen' };
 
 export const SETTINGS_VERSION = 3;
 
@@ -55,6 +55,10 @@ export function runMigrations() {
   }
   write(K.version, SETTINGS_VERSION);
 }
+
+// ---- One-time hint on the forecast graph ----
+export function graphHintSeen() { return read(K.graphHint, false) === true; }
+export function setGraphHintSeen() { write(K.graphHint, true); }
 
 // ---- Appearance: 'auto' | 'light' | 'dark' ----
 export function getTheme() { return read(K.theme, 'auto'); }

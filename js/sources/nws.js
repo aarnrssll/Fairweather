@@ -101,6 +101,7 @@ export async function getLatestObservation(point, lat, lon) {
   const v = (q) => (q && q.value != null ? q.value : null);
   return {
     stationName: feature.properties?.name || feature.properties?.stationIdentifier,
+    stationId: feature.properties?.stationIdentifier || null,
     distanceKm,
     time: Date.parse(o.timestamp),
     text: o.textDescription || '',

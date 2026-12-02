@@ -5,7 +5,7 @@ import { moonFor } from '../moon.js';
 import { nowcast, BANDS } from '../nowcast.js';
 import { nowIndex } from '../weather.js';
 import {
-  fmtTemp, fmtWind, fmtPressure, fmtTime, fmtCoords, fmtElevation, fmtSnow, compass, aqiCategory, uvCategory, escapeHtml,
+  fmtTemp, fmtWind, fmtPressure, fmtTime, fmtCoords, fmtElevation, fmtSnow, compass, aqiCategory, uvCategory, escapeHtml, timeAgo,
 } from '../format.js';
 
 /** Current conditions card. `tiles` is the saved tile list (order and visibility). */
@@ -16,7 +16,8 @@ export function nowHtml(m, { units: u, tiles }) {
   const trendText = c.pressureTrend ? { rising: 'Rising', falling: 'Falling', steady: 'Steady' }[c.pressureTrend.dir] : '';
   const aq = m.aq ? aqiCategory(m.aq.usAqi) : null;
   const tile = {
-    wind: () => `<span class="tile-label">Wind</span><span class="tile-value">${unitSplit(fmtWind(c.windKmh, u))} ${compass(c.windDir)}</span><span class="tile-sub">Gusts ${fmtWind(c.gustKmh, u)}</span>`,
+    wind: () => `<span class="tile-label">Wind</span><span class="tile-value">${unitSplit(fmtWind(c.windKmh, u))} ${compass(c.windDir)}</span>${
+      gustsMatter(c) ? `<span class="tile-sub">Gusts ${fmtWind(c.gustKmh, u)}</span>` : ''}`,
     humidity: () => `<span class="tile-label">Humidity</span><span class="tile-value">${c.humidity != null ? Math.round(c.humidity) + '%' : '–'}</span>`,
     pressure: () => `<span class="tile-label">Pressure</span><span class="tile-value">${unitSplit(fmtPressure(c.pressure, u))}</span><span class="tile-sub trend">${trendIcon} ${trendText}</span>`,
     aqi: () => `<span class="tile-label">Air quality</span>${aq
@@ -50,7 +51,31 @@ export function nowHtml(m, { units: u, tiles }) {
     <div class="now-sub">Feels like ${fmtTemp(c.feelsC, u)} · H ${fmtTemp(today?.high, u)} · L ${fmtTemp(today?.low, u)}</div>
     ${nowcastHtml(nowcast(m))}
     ${tilesHtml}
-    <div class="now-place">${fmtCoords(m.place.lat, m.place.lon)}${m.elevation != null ? ` · ${fmtElevation(m.elevation, u)}` : ''}</div>`;
+    <div class="now-place"><span class="now-source">${escapeHtml(sourceText(m))}</span> · ${fmtCoords(m.place.lat, m.place.lon)}${m.elevation != null ? ` · ${fmtElevation(m.elevation, u)}` : ''}</div>
+    ${nwsNote(m)}`;
+}
+
+/** Gusts are worth showing only when they're well above the steady wind (at least 5 mph / 8 km/h). */
+export const GUST_MARGIN_KMH = 8;
+function gustsMatter(c) {
+  return c.gustKmh != null && (c.windKmh == null || c.gustKmh - c.windKmh >= GUST_MARGIN_KMH);
+}
+
+/** Where the current conditions come from (Settings › About has the long version). */
+export function sourceText(m) {
+  const c = m.current;
+  if (c.source === 'NWS') return `Station ${c.stationId || c.station} · ${timeAgo(c.time)}`;
+  if (c.source === 'Forecast') return 'Forecast for this hour';
+  if (c.source === 'NWS forecast') return 'NWS forecast';
+  return 'Model estimate';
+}
+
+/** Missing NWS data, said next to the source rather than at the bottom of the page. */
+function nwsNote(m) {
+  if (m.backup) return '';
+  if (m.nwsStatus === 'unavailable') return '<div class="now-note">NWS unavailable right now — showing Open-Meteo data only.</div>';
+  if (m.nwsStatus === 'partial') return '<div class="now-note">Some NWS data didn’t load — gaps filled from Open-Meteo.</div>';
+  return '';
 }
 
 /** Rain or snow in the next 2 hours: a line of text and eight 15-minute bars (only when something is near). */
