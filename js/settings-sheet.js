@@ -1,7 +1,8 @@
 // Settings sheet: units per measurement, and the order and visibility of
 // main-screen sections and current-condition tiles. Changes apply immediately.
 
-import { UNIT_OPTIONS, UNIT_PRESETS, escapeHtml } from './format.js';
+import { UNIT_OPTIONS, UNIT_PRESETS, escapeHtml, fmtWeekday, fmtTime } from './format.js';
+import { summary as connectionSummary, clearLog } from './connection-log.js';
 import { SECTIONS, TILES, GRAPHS, GRAPH_DAYS, GRAPH_EXTRAS, defaultLayout } from './settings.js';
 import { ICON } from './icons.js';
 import { THEMES } from './themes.js';
@@ -63,6 +64,7 @@ export function createSettingsSheet({ getTheme, setTheme, getUnits, setUnits, ge
         <span class="row-title">Current conditions · ${escapeHtml(a.place)}</span>
         <span class="row-sub">${escapeHtml(a.source)}</span>
       </li>` : ''}
+      ${connectionHtml()}
       <li class="about-item" id="about-credits">
         <span class="row-title">Data sources</span>
         <ul class="about-credits">
@@ -73,6 +75,23 @@ export function createSettingsSheet({ getTheme, setTheme, getUnits, setUnits, ge
           <li>Map: © ${link('https://www.openstreetmap.org/copyright', 'OpenStreetMap')} contributors, drawn with ${link('https://leafletjs.com/', 'Leaflet')}</li>
           <li>Place names outside the US: ${link('https://www.bigdatacloud.com/', 'BigDataCloud')}</li>
         </ul>
+      </li>`;
+    aboutList.querySelector('#about-clear-log')?.addEventListener('click', () => { clearLog(); renderAbout(); });
+  }
+
+  // How Open-Meteo forecast requests went on this phone over the past week (see js/connection-log.js).
+  function connectionHtml() {
+    const s = connectionSummary();
+    const head = s.failures
+      ? `${s.failures} of ${s.requests} forecast requests failed in the last 7 days`
+      : 'No problems in the last 7 days';
+    // Times in the phone's own time zone
+    const list = s.recent.map((f) => `<li>${escapeHtml(fmtWeekday(f.t))} ${escapeHtml(fmtTime(f.t))}: ${escapeHtml(f.text)}</li>`).join('');
+    return `<li class="about-item" id="about-connection">
+        <span class="row-title">Open-Meteo connection</span>
+        <span class="row-sub">${head}</span>
+        ${list ? `<ul class="about-credits about-failures">${list}</ul>
+        <button class="text-btn about-clear" type="button" id="about-clear-log">Clear</button>` : ''}
       </li>`;
   }
 

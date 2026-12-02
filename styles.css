@@ -515,6 +515,7 @@ body.radar-full { overflow: hidden; }
 .about-item .row-sub { white-space: normal; }
 .about-credits { margin: 4px 0 0; padding-left: 18px; font-size: 13px; color: var(--text-secondary); }
 .about-credits li { margin: 3px 0; }
+.about-clear { justify-self: start; min-height: 36px; padding: 0; }
 /* Keep the map library's internal layers (z-index up to 1000) inside the map, below sheets and dialogs. */
 .radar-map { position: relative; isolation: isolate; z-index: 0; }
 .setting-stack { flex-direction: column; align-items: stretch; gap: 8px; padding: 12px 14px; }
