@@ -43,6 +43,11 @@ const SHELL = [
   './js/radar.js',
   './vendor/leaflet/leaflet.js',
   './vendor/leaflet/leaflet.css',
+  './vendor/fonts/barlow-latin-400-normal.woff2',
+  './vendor/fonts/barlow-latin-500-normal.woff2',
+  './vendor/fonts/barlow-latin-600-normal.woff2',
+  './vendor/fonts/barlow-condensed-latin-500-normal.woff2',
+  './vendor/fonts/barlow-condensed-latin-600-normal.woff2',
   './icons/icon-192.png',
   './icons/apple-touch-icon.png',
 ];

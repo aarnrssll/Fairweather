@@ -1,4 +1,5 @@
-// Current conditions: temperature, condition, feels like, and the condition tiles.
+// Current conditions: one "instrument face" with the temperature over isobar lines (spaced by how fast the
+// pressure is changing), the condition, feels like / high / low, and the readouts (the condition tiles).
 
 import { weatherIcon, ICON } from '../icons.js';
 import { moonFor } from '../moon.js';
@@ -6,6 +7,7 @@ import { nowcast, BANDS } from '../nowcast.js';
 import { nowIndex } from '../weather.js';
 import {
   fmtTemp, fmtWind, fmtPressure, fmtTime, fmtCoords, fmtElevation, fmtSnow, compass, aqiCategory, uvCategory, escapeHtml, timeAgo,
+  convPressure,
 } from '../format.js';
 
 /** Current conditions card. `tiles` is the saved tile list (order and visibility). */
@@ -43,16 +45,62 @@ export function nowHtml(m, { units: u, tiles }) {
     ? `<div class="tiles">${tileIds.map((id) => `<div class="tile" data-tile="${id}">${tile[id]()}</div>`).join('')}</div>`
     : '';
   return `
-    <div class="now-top">
+    <div class="now-head">
+      ${isobarHtml(m, u)}
       <div class="now-temp">${fmtTemp(c.tempC, u)}</div>
-      <div class="now-icon">${weatherIcon(c.kind, c.isDay, 76, c.text, c.isDay ? null : moonFor(Date.now(), m))}</div>
+      <div class="now-cond">
+        <div class="now-icon">${weatherIcon(c.kind, c.isDay, 52, c.text, c.isDay ? null : moonFor(Date.now(), m))}</div>
+        <div class="now-text">${escapeHtml(c.text)}</div>
+        <p class="now-sub">Feels like <b>${fmtTemp(c.feelsC, u)}</b></p>
+        <p class="now-hilo"><span>High <b>${fmtTemp(today?.high, u)}</b></span><span>Low <b>${fmtTemp(today?.low, u)}</b></span></p>
+      </div>
     </div>
-    <div class="now-text">${escapeHtml(c.text)}</div>
-    <div class="now-sub">Feels like ${fmtTemp(c.feelsC, u)} · H ${fmtTemp(today?.high, u)} · L ${fmtTemp(today?.low, u)}</div>
     ${nowcastHtml(nowcast(m))}
     ${tilesHtml}
-    <div class="now-place"><span class="now-source">${escapeHtml(sourceText(m))}</span> · ${fmtCoords(m.place.lat, m.place.lon)}${m.elevation != null ? ` · ${fmtElevation(m.elevation, u)}` : ''}</div>
+    <div class="now-place">
+      <div class="now-source">${escapeHtml(sourceText(m))}</div>
+      <div>${fmtCoords(m.place.lat, m.place.lon)}${m.elevation != null ? `, ${fmtElevation(m.elevation, u)}` : ''}</div>
+    </div>
     ${nwsNote(m)}`;
+}
+
+/**
+ * Space between isobars (in the drawing's units) for a 3-hour pressure change in hPa: wide and calm when
+ * steady, tight when the pressure is changing fast — the way isobars bunch up around a storm.
+ */
+export function isobarSpacing(changeHpa) {
+  if (changeHpa == null || Number.isNaN(changeHpa)) return 30;
+  return Math.max(12, Math.min(34, 34 - Math.abs(changeHpa) * 4));
+}
+
+/** Contour lines behind the temperature, as on a pressure map; one carries the current pressure. Decorative. */
+export function isobarHtml(m, u) {
+  const c = m.current;
+  // Wide enough for a desktop panel at 1:1; on a phone the right-hand part shows (xMaxYMid slice).
+  const W = 900, Hh = 150;
+  const gap = isobarSpacing(c.pressureTrend?.change);
+  const lines = [];
+  let k = 0;
+  for (let y = -30; y < Hh + 40; y += gap, k++) {
+    const a = 14 + (k % 3) * 5; // a little variety in each line's bend
+    lines.push(`<path d="M-20 ${y.toFixed(1)} C 260 ${(y - a).toFixed(1)}, 560 ${(y + a * 1.6).toFixed(1)}, 920 ${(y - a * 0.4).toFixed(1)}"/>`);
+  }
+  // Label the line nearest the middle with the current pressure (hPa as a whole number, inHg to 2 places).
+  let label = '';
+  const p = convPressure(c.pressure, u);
+  if (p != null) {
+    const mid = Math.round((Hh / 2 + 30) / gap);
+    const y = -30 + mid * gap;
+    const a = 14 + (mid % 3) * 5;
+    // Point on the curve at t = 0.9 (near the right edge, away from the temperature and the condition text)
+    const t = 0.9, mt = 1 - t;
+    const px = mt ** 3 * -20 + 3 * mt * mt * t * 260 + 3 * mt * t * t * 560 + t ** 3 * 920;
+    const py = mt ** 3 * y + 3 * mt * mt * t * (y - a) + 3 * mt * t * t * (y + a * 1.6) + t ** 3 * (y - a * 0.4);
+    const text = u.pressure === 'inHg' ? p.toFixed(2) : String(Math.round(p));
+    label = `<text class="isobar-label" x="${px.toFixed(1)}" y="${(py + 4).toFixed(1)}" text-anchor="middle">${text}</text>`;
+  }
+  return `<svg class="now-isobars" viewBox="0 0 ${W} ${Hh}" preserveAspectRatio="xMaxYMid slice" aria-hidden="true" focusable="false" data-gap="${gap}">
+      <g class="isobar-lines">${lines.join('')}</g>${label}</svg>`;
 }
 
 /** Gusts are worth showing only when they're well above the steady wind (at least 5 mph / 8 km/h). */
@@ -64,7 +112,7 @@ function gustsMatter(c) {
 /** Where the current conditions come from (Settings › About has the long version). */
 export function sourceText(m) {
   const c = m.current;
-  if (c.source === 'NWS') return `Station ${c.stationId || c.station} · ${timeAgo(c.time)}`;
+  if (c.source === 'NWS') return `Station ${c.stationId || c.station}, ${timeAgo(c.time)}`;
   if (c.source === 'Forecast') return 'Forecast for this hour';
   if (c.source === 'NWS forecast') return 'NWS forecast';
   return 'Model estimate';

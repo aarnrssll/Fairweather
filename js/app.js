@@ -223,27 +223,27 @@ function render() {
   const m = forNow(state.model);
   state.view = m;
   const sectionHtml = {
-    radar: () => `<section class="card radar-card" data-section="radar" aria-labelledby="radar-h">
+    radar: () => `<section class="section radar-card" data-section="radar" aria-labelledby="radar-h">
       <h2 id="radar-h">Radar</h2>
       <div id="radar"></div>
     </section>`,
-    graph: () => `<section class="card graph-card${state.graphFull ? ' is-full' : ''}" data-section="graph" aria-labelledby="graph-h">
+    graph: () => `<section class="section graph-card${state.graphFull ? ' is-full' : ''}" data-section="graph" aria-labelledby="graph-h">
       <div class="card-head">
         <h2 id="graph-h">Forecast graph</h2>
         <button class="icon-btn graph-expand" type="button"></button>
       </div>
-      <p class="graph-tip" id="graph-tip"${settings.graphHintSeen() ? ' hidden' : ''}>Tap the graph to see any hour · swipe it for more days</p>
+      <p class="graph-tip" id="graph-tip"${settings.graphHintSeen() ? ' hidden' : ''}>Tap the graph to see any hour, or swipe it for more days.</p>
       <div id="graph"></div>
     </section>`,
-    daily: () => `<section class="card" data-section="daily" aria-labelledby="daily-h">
-      <h2 id="daily-h">7-day forecast</h2>
+    daily: () => `<section class="section" data-section="daily" aria-labelledby="daily-h">
+      <h2 id="daily-h">Next 7 days</h2>
       <ul class="daily">${dailyHtml(m, state.units)}</ul>
     </section>`,
   };
   const shown = state.layout.sections.filter((x) => x.visible).map((x) => x.id);
   main.innerHTML = `
     <section id="alerts" aria-label="Weather alerts">${alertsHtml(m)}</section>
-    <section class="card now" aria-label="Current conditions">${nowHtml(m, { units: state.units, tiles: state.layout.tiles })}</section>
+    <section class="now panel" aria-label="Current conditions">${nowHtml(m, { units: state.units, tiles: state.layout.tiles })}</section>
     ${shown.map((id) => sectionHtml[id]()).join('')}
     <footer class="foot">${footerHtml(m)}</footer>`;
   if (shown.includes('graph')) {

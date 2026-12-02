@@ -230,7 +230,7 @@ async function main() {
       check(ab.includes('Observed at Granby') && ab.includes('Current conditions · Georgetown, CO'), 'About says current conditions come from the NWS station');
       const stationId = fx('nws-stations.json').features[0].properties.stationIdentifier;
       const src = await text(page, '.now-source');
-      check(new RegExp(`^Station ${stationId} · (just now|\\d+ min ago)$`).test(src), `the main screen says where "now" comes from (${src})`);
+      check(new RegExp(`^Station ${stationId}, (just now|\\d+ min ago)$`).test(src), `the main screen says where "now" comes from (${src})`);
       // Sheets must cover the radar map (its layers use z-index up to 1000)
       await page.locator('.radar-card').scrollIntoViewIfNeeded();
       await page.click('#settings-btn');
@@ -828,6 +828,7 @@ async function main() {
       const titles = await page.$$eval('#graph .mg-title', (els) => els.map((e) => e.firstChild.textContent.split(' (')[0].trim()).join(','));
       check(titles === 'Temperature,Precip,Wind', `the graph keeps what NWS provides and leaves out pressure, pressure change, snow depth and freezing level (${titles})`);
       check(await page.locator('.now .nowcast').count() === 0 && (await text(page, '[data-tile="snow"]')).includes('–'), 'no rain note (NWS has no 15-minute data), and the Snow tile shows "–"');
+      check(await page.locator('.now .isobar-lines path').count() >= 4 && await page.locator('.now .isobar-label').count() === 0, 'without pressure data the isobars are evenly spaced and unlabelled');
       const cloudRows = await page.$$eval('#graph .mg-cloud-label', (els) => els.map((e) => e.textContent).join(','));
       check(cloudRows === 'Cloud' && await page.locator('#graph .mg-cloud').count() > 0, `clouds show as one "Cloud" row (${cloudRows})`);
       check(await page.locator('.day').count() === 7 && /^-?\d+°$/.test(await text(page, '.now-temp')), '7-day list and current temperature are shown');
@@ -1128,7 +1129,7 @@ async function main() {
       check(gl.spread >= 0.5, `the pressure scale fits the data: the line uses ${Math.round(gl.spread * 100)}% of the panel height`);
       check(gl.nowLines === gl.panels && !gl.crossesTitle, `the "now" line is drawn in each of the ${gl.panels} panels and never through a title`);
       // #5 Source of "now", and #6 gusts only when they matter
-      check(/^Station KGNB · /.test(await text(page, '.now-source')), 'the source line names the NWS station');
+      check(/^Station KGNB, /.test(await text(page, '.now-source')), 'the source line names the NWS station');
       const gusts = await page.evaluate(async () => {
         const { nowHtml } = await import('./js/sections/now.js');
         const v = window.__wx.state.view, u = window.__wx.state.units, tiles = [{ id: 'wind', visible: true }];
@@ -1168,7 +1169,7 @@ async function main() {
           await page.reload();
           await loaded(page);
           steps.header = await page.evaluate(() => {
-            const card = document.querySelector('.card.now').getBoundingClientRect();
+            const card = document.querySelector('.now.panel').getBoundingClientRect();
             const name = document.querySelector('.loc-name').getBoundingClientRect();
             const gear = document.querySelector('#settings-btn').getBoundingClientRect();
             return { left: Math.round(name.left - card.left), right: Math.round(card.right - gear.right) };
@@ -1182,6 +1183,72 @@ async function main() {
       check(Math.abs(steps.header.left) <= 2 && steps.header.right >= -2 && steps.header.right <= 6, `at 1440 px the header lines up with the content column (place name ${steps.header.left} px, gear ${steps.header.right} px from the column's edges)`);
       const errs = Object.values(steps).flatMap((x) => x.errors || []);
       check(errs.length === 0, `no page errors${errs.length ? `: ${errs.join(' | ')}` : ''}`);
+    }
+
+    // The "Weather instrument" design
+    console.log('Weather instrument design');
+    {
+      const fontFiles = readdirSync(path.join(ROOT, 'vendor/fonts')).filter((f) => f.endsWith('.woff2'));
+      const swText = readFileSync(path.join(ROOT, 'sw.js'), 'utf8');
+      check(fontFiles.length === 5 && fontFiles.every((f) => swText.includes(`'./vendor/fonts/${f}'`)), `the app's fonts are saved for offline use (${fontFiles.length} files)`);
+      const { page, errors, context } = await newPage(browser, { seed: { 'wx.last': { type: 'place', place: GEORGETOWN } }, nearStation: true });
+      await page.goto(BASE);
+      await loaded(page);
+      const look = await page.evaluate(async () => {
+        await document.fonts.ready;
+        const fam = (sel) => getComputedStyle(document.querySelector(sel)).fontFamily;
+        const upper = [...document.querySelectorAll('body *')].filter((e) => getComputedStyle(e).textTransform === 'uppercase').map((e) => e.className || e.tagName);
+        return {
+          fonts: document.fonts.check('500 104px "Barlow Condensed"') && document.fonts.check('400 16px "Barlow"'),
+          tempFont: fam('.now-temp'), bodyFont: fam('body'),
+          upper: upper.slice(0, 5), headings: [...document.querySelectorAll('.section > h2, .section .card-head h2')].map((h) => h.textContent),
+          dots: (document.querySelector('.now').textContent + document.querySelector('.foot').textContent).includes('·'),
+          cards: document.querySelectorAll('.card').length,
+          tiles: [...document.querySelectorAll('.now [data-tile]')].map((t) => t.dataset.tile).join(','),
+        };
+      });
+      check(look.fonts && look.tempFont.startsWith('"Barlow Condensed"') && look.bodyFont.startsWith('Barlow'), `Barlow for text and Barlow Condensed for the big numbers are loaded (${look.tempFont.split(',')[0]})`);
+      check(look.upper.length === 0, `nothing is set in ALL CAPS${look.upper.length ? ` (${look.upper.join(', ')})` : ''}`);
+      check(look.headings.join(',') === 'Next 7 days,Forecast graph,Radar' && look.cards === 0, `sections have sentence-case headings and no card boxes (${look.headings.join(', ')})`);
+      check(!look.dots, 'no "·" strings in the current conditions or the footer');
+      check(look.tiles === 'wind,humidity,pressure,aqi,uv,sun', `the readouts follow the tile settings (${look.tiles})`);
+      // Contrast of the text colors, in both themes
+      const contrast = await page.evaluate(() => {
+        const rgb = (hex) => { const n = parseInt(hex.trim().slice(1), 16); return [(n >> 16) & 255, (n >> 8) & 255, n & 255]; };
+        const lum = (c) => { const [r, g, b] = rgb(c).map((v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }); return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
+        const ratio = (a, b) => { const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p); return (x + 0.05) / (y + 0.05); };
+        const out = {};
+        for (const theme of ['light', 'dark']) {
+          document.documentElement.dataset.theme = theme;
+          const v = (n) => getComputedStyle(document.documentElement).getPropertyValue(n);
+          const pairs = [['--text-primary', '--page'], ['--text-secondary', '--page'], ['--text-primary', '--surface-2'], ['--text-secondary', '--surface-2'], ['--accent', '--page'], ['--on-accent', '--accent']];
+          out[theme] = pairs.map(([f, b]) => [`${f} on ${b}`, Math.round(ratio(v(f), v(b)) * 10) / 10]);
+        }
+        delete document.documentElement.dataset.theme;
+        return out;
+      });
+      for (const [theme, pairs] of Object.entries(contrast)) {
+        const low = pairs.filter(([, r]) => r < 4.5);
+        check(low.length === 0, `${theme === 'light' ? 'Ocean' : 'Midnight'}: every text color reaches 4.5:1 (lowest ${Math.min(...pairs.map(([, r]) => r))}:1)${low.length ? ` — ${low.map((x) => x.join(' ')).join(', ')}` : ''}`);
+      }
+      // Isobars behind the temperature
+      const iso = await page.evaluate(async () => {
+        const { isobarSpacing } = await import('./js/sections/now.js');
+        const { convPressure } = await import('./js/format.js');
+        const v = window.__wx.state.view, u = window.__wx.state.units;
+        const svg = document.querySelector('.now .now-isobars');
+        return {
+          hidden: svg.getAttribute('aria-hidden') === 'true', lines: svg.querySelectorAll('.isobar-lines path').length,
+          label: svg.querySelector('.isobar-label')?.textContent, want: convPressure(v.current.pressure, u).toFixed(2),
+          gap: Number(svg.dataset.gap), wantGap: isobarSpacing(v.current.pressureTrend?.change),
+          steady: isobarSpacing(0.3), fast: isobarSpacing(6), none: isobarSpacing(null),
+        };
+      });
+      check(iso.hidden && iso.lines >= 4 && iso.label === iso.want, `isobars run behind the temperature, labelled with the current pressure (${iso.label} inHg), hidden from screen readers`);
+      check(iso.gap === iso.wantGap && iso.fast < iso.steady && iso.fast >= 12 && iso.steady <= 34, `their spacing follows the 3-hour pressure change: wide when steady (${iso.steady}), tight when fast (${iso.fast})`);
+      await shot(page, 'instrument');
+      check(errors.length === 0, `no page errors${errors.length ? `: ${errors.join(' | ')}` : ''}`);
+      await context.close();
     }
 
     // Full-screen graph, following the phone's rotation
@@ -1259,24 +1326,24 @@ async function main() {
       await page.goto(BASE);
       await loaded(page);
       const bg = await page.evaluate(() => getComputedStyle(document.body).backgroundColor);
-      check(bg === 'rgb(10, 17, 32)', 'dark mode page background (Midnight)');
+      check(bg === 'rgb(12, 21, 34)', 'dark mode page background (Midnight)');
       await shot(page, 'us-dark');
       // ---- Appearance: Automatic / Light (Ocean) / Dark (Midnight) ----
       const bodyBg = () => page.evaluate(() => getComputedStyle(document.body).backgroundColor);
-      check((await bodyBg()) === 'rgb(10, 17, 32)', 'Automatic with the phone in dark mode uses the Midnight colors');
+      check((await bodyBg()) === 'rgb(12, 21, 34)', 'Automatic with the phone in dark mode uses the Midnight colors');
       await page.click('#settings-btn');
       await page.waitForSelector('#settings.is-open');
       const opts = await page.$$eval('#theme-grid .theme-opt', (els) => els.map((e) => e.textContent.trim()));
       check(opts.join(',') === 'Automatic,Light,Dark' && await page.locator('#theme-grid [data-theme-id="auto"].is-on').count() === 1,
         `Appearance offers Automatic, Light and Dark (${opts.join(', ')})`);
       await page.click('[data-theme-id="light"]');
-      check((await bodyBg()) === 'rgb(234, 242, 248)', 'Light uses the Ocean colors, even with the phone in dark mode');
-      check(await page.evaluate(() => document.querySelector('meta[name="theme-color"]').content) === '#eaf2f8', 'status bar color follows Light');
+      check((await bodyBg()) === 'rgb(243, 247, 249)', 'Light uses the Ocean colors, even with the phone in dark mode');
+      check(await page.evaluate(() => document.querySelector('meta[name="theme-color"]').content) === '#f3f7f9', 'status bar color follows Light');
       check(await page.locator('.radar.is-dark').count() === 0, 'radar map is light in Light');
       await page.click('[data-theme-id="dark"]');
-      check((await bodyBg()) === 'rgb(10, 17, 32)' && await page.locator('.radar.is-dark').count() === 1, 'Dark uses the Midnight colors and darkens the radar map');
+      check((await bodyBg()) === 'rgb(12, 21, 34)' && await page.locator('.radar.is-dark').count() === 1, 'Dark uses the Midnight colors and darkens the radar map');
       const chip = await page.evaluate(() => { const c = document.querySelector('[data-preset].is-on'); return c ? getComputedStyle(c).color : null; });
-      check(chip === 'rgb(6, 18, 31)', 'buttons on the light-blue accent use dark text');
+      check(chip === 'rgb(28, 10, 24)', 'buttons on the soft magenta accent (Midnight) use dark text');
       await page.click('#settings-done');
       await page.reload();
       await loaded(page);
