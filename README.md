@@ -63,6 +63,10 @@ last forecast it loaded.
   freezing level and the rain note are unavailable until
   Open-Meteo is back, and the app switches back automatically (it checks every 2 minutes). Outside the US it
   shows saved weather or "Couldn't reach the forecast service" ("No connection" only when the phone is offline).
+  Settings › About → "Open-Meteo connection" shows how forecast requests went on this phone over the last 7 days:
+  how many failed, and the last 10 failures in plain words ("no answer in 12 s", "couldn't connect", "too many
+  requests (429)", "server error (503)"), to tell a blocked or slow network from Open-Meteo's rate limit. Only
+  times and error types are kept on the phone (no places); "Clear" empties it.
 - **Works with no connection:** every forecast is saved on the phone, and your current location and
   favorites are saved in the background (refreshed when over 30 minutes old). With no connection the app
   shows the saved weather with a "No connection · showing weather saved X ago" note. If the saved reading

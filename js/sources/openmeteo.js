@@ -2,6 +2,8 @@
 // Data © Open-Meteo.com, CC BY 4.0.
 // Everything is requested in metric with Unix timestamps; the app converts for display.
 
+import { recordSuccess, recordFailure } from '../connection-log.js';
+
 const FORECAST = 'https://api.open-meteo.com/v1/forecast';
 const AIR = 'https://air-quality-api.open-meteo.com/v1/air-quality';
 const GEO = 'https://geocoding-api.open-meteo.com/v1/search';
@@ -97,11 +99,24 @@ export async function getForecast(place, days = 7) {
   const url = forecastUrl(place, days);
   const started = Date.now();
   try {
-    return await fetchJson(url, { timeout: FORECAST_TIMEOUT_MS });
+    return await logged(url);
   } catch (e) {
     if (!isUnavailable(e) || e.kind === 'timeout' || Date.now() - started > 4000) throw e;
     await sleep(RETRY_DELAY_MS);
-    return fetchJson(url, { timeout: FORECAST_TIMEOUT_MS });
+    return logged(url);
+  }
+}
+
+/** One forecast request, noted in the connection log (Settings › About) whether it worked or not. */
+async function logged(url) {
+  const t = Date.now();
+  try {
+    const data = await fetchJson(url, { timeout: FORECAST_TIMEOUT_MS });
+    recordSuccess();
+    return data;
+  } catch (e) {
+    recordFailure(e, Date.now() - t);
+    throw e;
   }
 }
 

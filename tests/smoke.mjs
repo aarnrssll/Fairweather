@@ -58,6 +58,7 @@ async function routes(context, opt = {}) {
     const u = new URL(route.request().url());
     if (opt.seenDays && u.searchParams.get('hourly')) opt.seenDays.push(Number(u.searchParams.get('forecast_days')));
     // Open-Meteo trouble: down (no answer), failing once then fine, or answering with garbage
+    if (opt.omDown?.value === 429) return json(route, { error: true, reason: 'Too many requests' }, 429);
     if (opt.omDown?.value) return route.abort(opt.omDown.value === 'timeout' ? 'timedout' : 'failed');
     if (opt.omFlaky?.remaining > 0 && u.searchParams.get('hourly')) { opt.omFlaky.remaining--; return route.abort('failed'); }
     if (opt.omBad && u.searchParams.get('hourly')) return json(route, {});
@@ -1247,6 +1248,65 @@ async function main() {
       check(iso.gap === iso.wantGap && iso.fast < iso.steady && iso.fast >= 12 && iso.steady <= 34, `their spacing follows the 3-hour pressure change: wide when steady (${iso.steady}), tight when fast (${iso.fast})`);
       await shot(page, 'instrument');
       check(errors.length === 0, `no page errors${errors.length ? `: ${errors.join(' | ')}` : ''}`);
+      await context.close();
+    }
+
+    // Open-Meteo connection log in Settings › About
+    console.log('Open-Meteo connection log');
+    {
+      const omDown = { value: 'network' };
+      const { page, errors, context } = await newPage(browser, { seed: { 'wx.last': { type: 'place', place: GEORGETOWN } }, omDown, nearStation: true });
+      await page.goto(BASE);
+      await loaded(page);
+      await page.waitForFunction(() => window.__wx.state.model?.backup);
+      const row = () => page.evaluate(() => document.querySelector('#about-connection')?.innerText.replace(/\s+/g, ' ').trim() ?? '');
+      await about(page);
+      let r = await row();
+      check(/^Open-Meteo connection 2 of 2 forecast requests failed in the last 7 days/.test(r) && (r.match(/couldn’t connect/g) || []).length === 2,
+        `About lists Open-Meteo failures: a failed request and its quick retry (${r})`);
+      omDown.value = 429;
+      await page.evaluate(() => window.__wx.refresh());
+      await page.waitForFunction(() => !window.__wx.state.loading);
+      await about(page);
+      r = await row();
+      check(r.includes('too many requests (429)') && r.includes('4 of 4'), `a rate limit shows as "too many requests (429)" (${r.slice(0, 90)}…)`);
+      omDown.value = false;
+      await page.evaluate(() => window.__wx.refresh());
+      await page.waitForFunction(() => window.__wx.state.model && !window.__wx.state.model.backup && !window.__wx.state.loading, null, { timeout: 10000 });
+      await about(page);
+      check((await row()).includes('4 of 5 forecast requests failed'), 'a request that works is counted too');
+      // Wording, limits and privacy, with made-up failures
+      const unit = await page.evaluate(async () => {
+        const L = await import('./js/connection-log.js');
+        const now = Date.now(), DAY = 864e5;
+        L.clearLog();
+        const words = [
+          L.describeFailure({ kind: 'timeout', ms: 12000 }), L.describeFailure({ kind: 'network', online: false }),
+          L.describeFailure({ kind: 'http', status: 503 }), L.describeFailure({ kind: 'other' }),
+        ];
+        L.recordFailure({ kind: 'timeout' }, 12000, now - 8 * DAY); // too old: dropped
+        for (let i = 0; i < 12; i++) L.recordFailure({ kind: 'network' }, 300, now - i * 1000);
+        L.recordSuccess(now);
+        const s = L.summary(now);
+        const stored = localStorage.getItem('wx.omFailures');
+        const keys = [...new Set(JSON.parse(stored).recent.flatMap((f) => Object.keys(f)))].sort().join(',');
+        L.clearLog();
+        return { words, recent: s.recent.length, failures: s.failures, requests: s.requests, keys, coords: /39\.7|105\.6|Georgetown/.test(stored), cleared: L.summary(now).requests };
+      });
+      check(unit.words.join(' | ') === 'no answer in 12 s | the phone was offline | server error (503) | unreadable answer', `failures are described in plain words (${unit.words.join(' | ')})`);
+      check(unit.recent === 10 && unit.failures === 12 && unit.requests === 13, `the log keeps the last 10 failures from the past 7 days and counts every request (${unit.failures} of ${unit.requests})`);
+      check(unit.keys === 'kind,ms,online,status,t' && !unit.coords, `only times and error types are stored, no places (${unit.keys})`);
+      // Clear
+      omDown.value = 'network';
+      await page.evaluate(() => window.__wx.refresh());
+      await page.waitForFunction(() => !window.__wx.state.loading);
+      await page.click('#settings-btn');
+      await page.waitForSelector('#settings.is-open');
+      await page.click('#about-clear-log');
+      check((await row()).includes('No problems in the last 7 days') && await page.locator('#about-clear-log').count() === 0, 'Clear empties the list');
+      await page.click('#settings-done');
+      const real = errors.filter((e) => !/Failed to load resource/.test(e));
+      check(real.length === 0, `no page errors${real.length ? `: ${real.join(' | ')}` : ''}`);
       await context.close();
     }
 

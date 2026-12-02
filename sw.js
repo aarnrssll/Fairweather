@@ -24,6 +24,7 @@ const SHELL = [
   './js/nws-backup.js',
   './js/sun.js',
   './js/nowcast.js',
+  './js/connection-log.js',
   './js/sections/alerts.js',
   './js/sections/now.js',
   './js/sections/daily.js',
