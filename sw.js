@@ -25,6 +25,7 @@ const SHELL = [
   './js/sun.js',
   './js/nowcast.js',
   './js/connection-log.js',
+  './js/ensemble.js',
   './js/sections/alerts.js',
   './js/sections/now.js',
   './js/sections/daily.js',

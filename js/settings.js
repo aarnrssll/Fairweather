@@ -81,7 +81,12 @@ export const GRAPHS = [
   ['humidity', 'Humidity', false], ['uv', 'UV index', false], ['ptrend', 'Pressure change (3 h)', false],
   ['snowdepth', 'Snow depth', false], ['freeze', 'Freezing level', false],
 ];
-export const GRAPH_EXTRAS = [['feels', 'Feels like on the Temperature graph'], ['pop', 'Chance of precipitation on the Precipitation graph']];
+// A saved layout without a key (e.g. one saved before 'band' existed) counts as off.
+export const GRAPH_EXTRAS = [
+  ['feels', 'Feels like on the Temperature graph'],
+  ['pop', 'Chance of precipitation on the Precipitation graph'],
+  ['band', 'Range of model runs on the Temperature graph'],
+];
 // The graph's time period: 1 to 10 days (the finest ensemble forecasts reach 10 days, and a longer graph is mostly guesswork).
 export const GRAPH_DAYS_MIN = 1;
 export const GRAPH_DAYS_MAX = 10;
