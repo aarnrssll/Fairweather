@@ -265,7 +265,6 @@ main.slide-right { animation: slideR .25s ease-out; }
 .graph-card .card-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 0 6px 0 16px; margin: -12px 0 0; }
 .graph-card .card-head h2 { margin: 0; padding: 0; }
 .graph-expand { color: var(--text-secondary); }
-.graph-hint { display: none; }
 /* Full screen: covers the page and follows the phone's rotation; the graph redraws for the new size. */
 .graph-card.is-full {
   position: fixed; inset: 0; z-index: 60; margin: 0; border: 0; border-radius: 0;
@@ -277,9 +276,6 @@ main.slide-right { animation: slideR .25s ease-out; }
 .graph-card.is-full #graph { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
 .graph-card.is-full .mg-readout { position: sticky; top: 0; z-index: 3; background: var(--surface-1); }
 body.graph-full { overflow: hidden; }
-@media (orientation: portrait) {
-  .graph-card.is-full .graph-hint { display: block; margin: 4px 16px 0; font-size: 12px; text-align: center; color: var(--text-secondary); }
-}
 .mg-readout { padding: 0 16px 8px; font-size: 13px; min-height: 58px; }
 .ro-time { margin-bottom: 2px; }
 .ro-grid { display: flex; flex-wrap: wrap; gap: 2px 14px; }
