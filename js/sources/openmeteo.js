@@ -77,7 +77,7 @@ export function forecastUrl(place, days = 7) {
     timezone: 'auto',
     timeformat: 'unixtime',
     past_days: '1',
-    forecast_days: String(Math.min(16, Math.max(7, days))),
+    forecast_days: String(Math.min(MAX_FORECAST_DAYS, Math.max(7, days))),
     current: CURRENT_VARS.join(','),
     hourly: HOURLY_VARS.join(','),
     daily: DAILY_VARS.join(','),
@@ -88,6 +88,7 @@ export function forecastUrl(place, days = 7) {
   return `${FORECAST}?${p}`;
 }
 
+const MAX_FORECAST_DAYS = 10; // the graph shows at most 10 days (GRAPH_DAYS_MAX in settings.js)
 const FORECAST_TIMEOUT_MS = 12000;
 const RETRY_DELAY_MS = 1500;
 

@@ -415,17 +415,33 @@ async function main() {
         return { hours: window.__wx.state.graph.hours, fits: sc.scrollWidth <= sc.clientWidth + 2 };
       });
       check((await graphInfo()).hours === 168, 'graph shows 7 days by default');
-      await page.click('#graph-days [data-days="2"]');
+      // The time period is a slider from 1 to 10 days; the graph changes when it's let go
+      const setDays = (d) => page.locator('#graph-days').fill(String(d));
+      const sl = await page.evaluate(() => { const e = document.querySelector('#graph-days'); return { type: e.type, min: e.min, max: e.max, step: e.step, value: e.value, label: document.querySelector('#graph-days-value').textContent, text: e.getAttribute('aria-valuetext') }; });
+      check(sl.type === 'range' && sl.min === '1' && sl.max === '10' && sl.step === '1' && sl.value === '7' && sl.label === '7 days' && sl.text === '7 days',
+        `the time period is a slider from 1 to 10 days, set to 7 days (${JSON.stringify(sl)})`);
+      const dragged = await page.evaluate(() => {
+        const e = document.querySelector('#graph-days');
+        e.value = '4'; e.dispatchEvent(new Event('input', { bubbles: true })); // dragging: the label follows, the graph waits
+        return { label: document.querySelector('#graph-days-value').textContent, hours: window.__wx.state.graph.hours };
+      });
+      check(dragged.label === '4 days' && dragged.hours === 168, `while dragging, the label follows the thumb ("${dragged.label}") and the graph waits (${dragged.hours} h)`);
+      await page.evaluate(() => document.querySelector('#graph-days').dispatchEvent(new Event('change', { bubbles: true })));
+      check((await graphInfo()).hours === 96, 'letting go applies it: 4 days = 96 hours');
+      await setDays(2);
       const g2 = await graphInfo();
       check(g2.hours === 48 && g2.fits, `2-day period: 48 hours that fit on one screen (${g2.hours} h)`);
-      await page.click('#graph-days [data-days="1"]');
-      check((await graphInfo()).hours === 24, '1-day period: 24 hours');
+      await setDays(1);
+      check((await graphInfo()).hours === 24 && (await text(page, '#graph-days-value')) === '1 day', '1-day period: 24 hours, labelled "1 day"');
       seenDays.length = 0;
-      await page.click('#graph-days [data-days="14"]');
+      await setDays(10);
       await page.waitForFunction(() => !window.__wx.state.loading);
-      check(seenDays.includes(14), `a 14-day period fetches 14 days of forecast (requested ${seenDays.join(', ') || 'nothing'})`);
-      check((await text(page, '#graph-days .is-on')).includes('14'), '14 days shows as selected');
-      await page.click('#graph-days [data-days="3"]');
+      check(seenDays.includes(10) && Math.max(...seenDays) === 10, `the longest period, 10 days, fetches 10 days of forecast and no more (requested ${seenDays.join(', ') || 'nothing'})`);
+      // The recorded test forecast holds 7 days whatever is asked, so the graph is as long as the data, up to 240 hours.
+      const haveHours = () => page.evaluate(() => { const v = window.__wx.state.view, start = v.daily[v.todayIdx].date; return v.hourly.time.filter((t) => t >= start).length; });
+      const ten = await graphInfo();
+      check(ten.hours === Math.min(240, await haveHours()) && (await text(page, '#graph-days-value')) === '10 days', `10 days is labelled "10 days" and shows as much as the data holds, up to 240 hours (${ten.hours} h)`);
+      await setDays(3);
       for (const id of ['pressure', 'temp', 'precip']) await page.click(`#graphs-list label:has(input[data-id="${id}"])`);
       check((await text(page, '#graph')).includes('All graphs are turned off'), 'turning off every graph explains how to get them back');
       for (const id of ['pressure', 'temp', 'precip']) await page.click(`#graphs-list label:has(input[data-id="${id}"])`);
@@ -445,7 +461,7 @@ async function main() {
       const labels2 = await roLabels();
       check(labels2.includes('Feels like') && /\d+%/.test(await roValue('Precip')) && labels2.includes('Humidity') && labels2.includes('UV'),
         `readout adds feels like, rain chance, humidity and UV once they are on (${labels2.join(', ')})`);
-      await page.click('#graph-days [data-days="7"]');
+      await setDays(7);
       const popInfo = await page.evaluate(() => {
         const m = window.__wx.state.view;
         const start = m.daily[m.todayIdx].date;
@@ -458,7 +474,7 @@ async function main() {
       });
       check(popInfo.expected > 0 && popInfo.rects === popInfo.expected && popInfo.labels[0] === 'Chance',
         `chance-of-precipitation row appears on the Precipitation graph (${popInfo.rects} of ${popInfo.expected} likely hours shaded; rows ${popInfo.labels.join('/')})`);
-      await page.click('#graph-days [data-days="3"]');
+      await setDays(3);
       await page.click('#graph-extras label:has(input[data-extra="feels"])');
       await page.click('#graph-extras label:has(input[data-extra="pop"])');
       await page.click('#graphs-list label:has(input[data-id="humidity"])');
@@ -575,7 +591,7 @@ async function main() {
       check(await page.locator('.mg-title').count() === 4, 'graph still has 4 panels');
       const up = await page.evaluate(() => ({ v: JSON.parse(localStorage.getItem('wx.settingsVersion')), l: JSON.parse(localStorage.getItem('wx.layout')) }));
       const ids = (list) => list.map((x) => `${x.id}${x.visible ? '' : '(off)'}`).join(',');
-      check(up.v === 3
+      check(up.v === 4
         && ids(up.l.graphs) === 'temp,precip,wind,pressure,humidity(off),uv(off),ptrend(off),snowdepth(off),freeze(off)'
         && ids(up.l.tiles) === 'wind,humidity(off),pressure,aqi,uv,sun,snow(off)'
         && up.l.graphDays === 3,
@@ -635,6 +651,12 @@ async function main() {
       });
       check(mig.tiles1 === 'wind,dewpoint' && mig.theme1 === 'dark' && mig.tiles2 === 'wind' && mig.theme2 === 'dark',
         'settings upgrade steps run in order, and only the ones after the saved version');
+      const days = await page.evaluate(async () => {
+        const { MIGRATIONS, migrate } = await import('./js/settings.js');
+        const run = (graphDays) => migrate({ units: null, theme: null, layout: { graphDays, graphs: [], tiles: [] } }, 3, 4, MIGRATIONS).layout.graphDays;
+        return { was14: run(14), was10: run(10), was7: run(7), noLayout: migrate({ units: null, theme: null, layout: null }, 3, 4, MIGRATIONS).layout };
+      });
+      check(days.was14 === 10 && days.was10 === 10 && days.was7 === 7 && days.noLayout === null, `the upgrade caps a saved 14-day graph at 10 days and leaves shorter ones alone (${days.was14}, ${days.was10}, ${days.was7})`);
       await page.click('#welcome-locate');
       await loaded(page);
       check((await text(page, '.loc-name')) === 'Georgetown, CO', 'current location named from NWS (Georgetown, CO)');
@@ -1247,6 +1269,29 @@ async function main() {
       check(iso.hidden && iso.lines >= 4 && iso.text === 0, `isobars run behind the temperature, without a label, hidden from screen readers (${iso.lines} lines)`);
       check(iso.gap === iso.wantGap && iso.fast < iso.steady && iso.fast >= 12 && iso.steady <= 34, `their spacing follows the 3-hour pressure change: wide when steady (${iso.steady}), tight when fast (${iso.fast})`);
       await shot(page, 'instrument');
+      check(errors.length === 0, `no page errors${errors.length ? `: ${errors.join(' | ')}` : ''}`);
+      await context.close();
+    }
+
+    // A phone with a saved 14-day graph (the old maximum)
+    console.log('Saved 14-day graph');
+    {
+      const seenDays = [];
+      const { page, errors, context } = await newPage(browser, { seenDays, seed: { 'wx.last': { type: 'place', place: GEORGETOWN }, 'wx.settingsVersion': 3,
+        'wx.layout': { sections: [{ id: 'daily', visible: true }, { id: 'graph', visible: true }, { id: 'radar', visible: true }],
+          tiles: ['wind', 'humidity', 'pressure', 'aqi', 'uv', 'sun', 'snow'].map((id) => ({ id, visible: id !== 'snow' })),
+          graphs: ['temp', 'precip', 'wind', 'pressure', 'humidity', 'uv', 'ptrend', 'snowdepth', 'freeze'].map((id) => ({ id, visible: ['temp', 'precip', 'wind', 'pressure'].includes(id) })),
+          graphDays: 14, graphExtras: { feels: false, pop: false } } } });
+      await page.goto(BASE);
+      await loaded(page);
+      const r = await page.evaluate(() => ({ v: JSON.parse(localStorage.getItem('wx.settingsVersion')), days: JSON.parse(localStorage.getItem('wx.layout')).graphDays, setting: window.__wx.state.layout.graphDays }));
+      check(r.v === 4 && r.days === 10 && r.setting === 10, `a saved 14-day graph becomes a 10-day graph (version ${r.v}, ${r.days} days)`);
+      check(seenDays.length > 0 && Math.max(...seenDays) === 10, `it asks Open-Meteo for 10 days, not 14 or 16 (requested ${seenDays.join(', ')})`);
+      await page.click('#settings-btn');
+      await page.waitForSelector('#settings.is-open');
+      check((await page.locator('#graph-days').inputValue()) === '10' && (await text(page, '#graph-days-value')) === '10 days', 'Settings shows the slider at 10 days');
+      await shot(page, 'time-period-slider');
+      await page.click('#settings-done');
       check(errors.length === 0, `no page errors${errors.length ? `: ${errors.join(' | ')}` : ''}`);
       await context.close();
     }

@@ -103,8 +103,12 @@
       <div class="list-head"><h3>Forecast graph</h3></div>
       <ul class="list">
         <li class="row setting-row setting-stack">
-          <span class="row-title" id="graph-days-label">Time period</span>
-          <span id="graph-days" class="segmented segmented-full" role="radiogroup" aria-labelledby="graph-days-label"></span>
+          <span class="days-head">
+            <label class="row-title" id="graph-days-label" for="graph-days">Time period</label>
+            <span class="days-value" id="graph-days-value" aria-hidden="true"></span>
+          </span>
+          <input id="graph-days" class="days-slider" type="range" min="1" max="10" step="1" aria-labelledby="graph-days-label">
+          <span class="days-scale" aria-hidden="true"><span>1 day</span><span>10 days</span></span>
         </li>
       </ul>
       <ul id="graphs-list" class="list" aria-label="Graphs"></ul>

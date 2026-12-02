@@ -3,7 +3,7 @@
 
 import { UNIT_OPTIONS, UNIT_PRESETS, escapeHtml, fmtWeekday, fmtTime } from './format.js';
 import { summary as connectionSummary, clearLog } from './connection-log.js';
-import { SECTIONS, TILES, GRAPHS, GRAPH_DAYS, GRAPH_EXTRAS, defaultLayout } from './settings.js';
+import { SECTIONS, TILES, GRAPHS, GRAPH_DAYS_MIN, GRAPH_DAYS_MAX, GRAPH_EXTRAS, defaultLayout } from './settings.js';
 import { ICON } from './icons.js';
 import { THEMES } from './themes.js';
 
@@ -16,7 +16,8 @@ export function createSettingsSheet({ getTheme, setTheme, getUnits, setUnits, ge
   const sectionsList = sheet.querySelector('#sections-list');
   const tilesList = sheet.querySelector('#tiles-list');
   const graphsList = sheet.querySelector('#graphs-list');
-  const daysGroup = sheet.querySelector('#graph-days');
+  const daysSlider = sheet.querySelector('#graph-days');
+  const daysValue = sheet.querySelector('#graph-days-value');
   const extrasList = sheet.querySelector('#graph-extras');
   const LISTS = { sections: [sectionsList, SECTIONS], tiles: [tilesList, TILES], graphs: [graphsList, GRAPHS] };
   const presets = sheet.querySelectorAll('[data-preset]');
@@ -218,18 +219,23 @@ export function createSettingsSheet({ getTheme, setTheme, getUnits, setUnits, ge
   });
 
   // ---- Graph time period ----
-  function renderDays() {
-    const current = getLayout().graphDays;
-    daysGroup.innerHTML = GRAPH_DAYS.map((d) => `
-      <button type="button" role="radio" aria-checked="${d === current}" class="${d === current ? 'is-on' : ''}" data-days="${d}"
-        aria-label="${d} ${d === 1 ? 'day' : 'days'}">${d}${d === current ? (d === 1 ? ' day' : ' days') : ''}</button>`).join('');
+  // A slider: the label follows the thumb while dragging; the graph changes when it's let go (or on each key press).
+  const daysText = (d) => `${d} ${d === 1 ? 'day' : 'days'}`;
+  function showDays(d) {
+    daysValue.textContent = daysText(d);
+    daysSlider.setAttribute('aria-valuetext', daysText(d));
   }
-  daysGroup.addEventListener('click', (e) => {
-    const b = e.target.closest('[data-days]');
-    if (!b) return;
-    setLayout({ ...getLayout(), graphDays: Number(b.dataset.days) });
-    renderDays();
-    daysGroup.querySelector('.is-on')?.focus();
+  function renderDays() {
+    daysSlider.min = String(GRAPH_DAYS_MIN);
+    daysSlider.max = String(GRAPH_DAYS_MAX);
+    daysSlider.value = String(getLayout().graphDays);
+    showDays(Number(daysSlider.value));
+  }
+  daysSlider.addEventListener('input', () => showDays(Number(daysSlider.value)));
+  daysSlider.addEventListener('change', () => {
+    const d = Number(daysSlider.value);
+    showDays(d);
+    setLayout({ ...getLayout(), graphDays: d });
   });
 
   sheet.querySelector('#settings-reset').addEventListener('click', () => {
