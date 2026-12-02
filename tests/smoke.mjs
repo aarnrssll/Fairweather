@@ -828,7 +828,7 @@ async function main() {
       const titles = await page.$$eval('#graph .mg-title', (els) => els.map((e) => e.firstChild.textContent.split(' (')[0].trim()).join(','));
       check(titles === 'Temperature,Precip,Wind', `the graph keeps what NWS provides and leaves out pressure, pressure change, snow depth and freezing level (${titles})`);
       check(await page.locator('.now .nowcast').count() === 0 && (await text(page, '[data-tile="snow"]')).includes('–'), 'no rain note (NWS has no 15-minute data), and the Snow tile shows "–"');
-      check(await page.locator('.now .isobar-lines path').count() >= 4 && await page.locator('.now .isobar-label').count() === 0, 'without pressure data the isobars are evenly spaced and unlabelled');
+      check(await page.locator('.now .isobar-lines path').count() >= 4 && Number(await page.locator('.now .now-isobars').getAttribute('data-gap')) === 30, 'without pressure data the isobars are evenly spaced');
       const cloudRows = await page.$$eval('#graph .mg-cloud-label', (els) => els.map((e) => e.textContent).join(','));
       check(cloudRows === 'Cloud' && await page.locator('#graph .mg-cloud').count() > 0, `clouds show as one "Cloud" row (${cloudRows})`);
       check(await page.locator('.day').count() === 7 && /^-?\d+°$/.test(await text(page, '.now-temp')), '7-day list and current temperature are shown');
@@ -1234,19 +1234,16 @@ async function main() {
       // Isobars behind the temperature
       const iso = await page.evaluate(async () => {
         const { isobarSpacing } = await import('./js/sections/now.js');
-        const { convPressure } = await import('./js/format.js');
-        const v = window.__wx.state.view, u = window.__wx.state.units;
+        const v = window.__wx.state.view;
         const svg = document.querySelector('.now .now-isobars');
         return {
           hidden: svg.getAttribute('aria-hidden') === 'true', lines: svg.querySelectorAll('.isobar-lines path').length,
-          label: svg.querySelector('.isobar-label')?.textContent, want: convPressure(v.current.pressure, u).toFixed(2),
-          rightGap: Math.round(document.querySelector('.now.panel').getBoundingClientRect().right - svg.querySelector('.isobar-label').getBoundingClientRect().right),
+          text: svg.querySelectorAll('text').length,
           gap: Number(svg.dataset.gap), wantGap: isobarSpacing(v.current.pressureTrend?.change),
           steady: isobarSpacing(0.3), fast: isobarSpacing(6), none: isobarSpacing(null),
         };
       });
-      check(iso.hidden && iso.lines >= 4 && iso.label === `${iso.want} inHg` && iso.rightGap >= 12 && iso.rightGap <= 24,
-        `isobars run behind the temperature, labelled with the current pressure and its unit (${iso.label}), right-aligned to the panel's inner edge (${iso.rightGap} px in), hidden from screen readers`);
+      check(iso.hidden && iso.lines >= 4 && iso.text === 0, `isobars run behind the temperature, without a label, hidden from screen readers (${iso.lines} lines)`);
       check(iso.gap === iso.wantGap && iso.fast < iso.steady && iso.fast >= 12 && iso.steady <= 34, `their spacing follows the 3-hour pressure change: wide when steady (${iso.steady}), tight when fast (${iso.fast})`);
       await shot(page, 'instrument');
       check(errors.length === 0, `no page errors${errors.length ? `: ${errors.join(' | ')}` : ''}`);

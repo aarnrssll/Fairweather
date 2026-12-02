@@ -93,8 +93,8 @@ Font License 1.1, see `vendor/fonts/OFL-*.txt`).
 - **Type:** Barlow for text, Barlow Condensed for numbers read at a glance (the temperature, readouts, 7-day
   highs and lows, graph axes). Sentence case throughout, no ALL CAPS.
 - **The current conditions** are the one instrument face on the page. Isobar lines behind the temperature are
-  spaced by the 3-hour pressure change (wide when steady, tight when it changes fast), and one carries the current
-  pressure, as on a pressure map. The readouts below are divided by fine rules. Other sections sit directly on the
+  spaced by the 3-hour pressure change (wide when steady, tight when it changes fast), as on a pressure map. The
+  readouts below are divided by fine rules. Other sections sit directly on the
   page under their headings.
 
 Under the condition tiles, a source line says where "now" comes from ("Station KBJC · 12 min ago", "Model
