@@ -87,7 +87,7 @@ Font License 1.1, see `vendor/fonts/OFL-*.txt`).
 
 ## Design
 "Weather instrument": the look borrows from barometers, aviation and marine charts and pressure maps.
-- **Colors:** chart paper and ink, with aeronautical-chart magenta as the one accent (links, buttons, selection,
+- **Colors:** chart paper and ink, with aeronautical-chart blue as the one accent (links, buttons, selection,
   the graph's "now" line). Ocean (light) and Midnight (dark) use the same roles; every text color passes 4.5:1
   contrast (checked by the tests).
 - **Type:** Barlow for text, Barlow Condensed for numbers read at a glance (the temperature, readouts, 7-day

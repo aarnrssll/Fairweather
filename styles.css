@@ -5,7 +5,7 @@
 @font-face { font-family: "Barlow Condensed"; font-weight: 500; font-style: normal; font-display: swap; src: url("vendor/fonts/barlow-condensed-latin-500-normal.woff2") format("woff2"); }
 @font-face { font-family: "Barlow Condensed"; font-weight: 600; font-style: normal; font-display: swap; src: url("vendor/fonts/barlow-condensed-latin-600-normal.woff2") format("woff2"); }
 
-/* Colors: chart paper and ink, with aeronautical-chart magenta as the one accent.
+/* Colors: chart paper and ink, with aeronautical-chart blue as the one accent.
    Light = "Ocean", dark = "Midnight". Settings → Appearance picks Automatic (follow the phone),
    Light (data-theme="light") or Dark (data-theme="dark").
    --page / --surface-1 = Paper, --surface-2 = Sounding (the instrument panel, sheets), --border = Contour. */
@@ -19,7 +19,7 @@
   --border: #bfcfd9;
   --grid: #dbe5eb;
   --axis: #a9bcc9;
-  --accent: #a1287f;
+  --accent: #1f5fae;
   --on-accent: #ffffff;
   --contour: #9fb4c2;
   --day-wash: rgba(255, 196, 0, 0.08);
@@ -60,8 +60,8 @@
     --border: #2a3d55;
     --grid: #1b2b40;
     --axis: #3a4f69;
-    --accent: #e07ac4;
-    --on-accent: #1c0a18;
+    --accent: #7fb0f0;
+    --on-accent: #0c1522;
     --contour: #34506f;
     --day-wash: rgba(255, 214, 102, 0.06);
     --cloud-ink: #a9b8cf;
@@ -93,8 +93,8 @@
   --border: #2a3d55;
   --grid: #1b2b40;
   --axis: #3a4f69;
-  --accent: #e07ac4;
-  --on-accent: #1c0a18;
+  --accent: #7fb0f0;
+  --on-accent: #0c1522;
   --contour: #34506f;
   --day-wash: rgba(255, 214, 102, 0.06);
   --cloud-ink: #a9b8cf;

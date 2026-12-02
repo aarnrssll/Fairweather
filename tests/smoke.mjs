@@ -1343,7 +1343,7 @@ async function main() {
       await page.click('[data-theme-id="dark"]');
       check((await bodyBg()) === 'rgb(12, 21, 34)' && await page.locator('.radar.is-dark').count() === 1, 'Dark uses the Midnight colors and darkens the radar map');
       const chip = await page.evaluate(() => { const c = document.querySelector('[data-preset].is-on'); return c ? getComputedStyle(c).color : null; });
-      check(chip === 'rgb(28, 10, 24)', 'buttons on the soft magenta accent (Midnight) use dark text');
+      check(chip === 'rgb(12, 21, 34)', 'buttons on the light chart-blue accent (Midnight) use dark text');
       await page.click('#settings-done');
       await page.reload();
       await loaded(page);
