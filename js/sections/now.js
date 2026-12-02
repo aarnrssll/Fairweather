@@ -85,19 +85,22 @@ export function isobarHtml(m, u) {
     const a = 14 + (k % 3) * 5; // a little variety in each line's bend
     lines.push(`<path d="M-20 ${y.toFixed(1)} C 260 ${(y - a).toFixed(1)}, 560 ${(y + a * 1.6).toFixed(1)}, 920 ${(y - a * 0.4).toFixed(1)}"/>`);
   }
-  // Label the line nearest the middle with the current pressure (hPa as a whole number, inHg to 2 places).
+  // Label the line nearest the middle with the current pressure and its unit ("29.69 inHg", "1005 hPa"),
+  // right-aligned to the panel's inner edge (the same edge as the readouts), sitting on its line.
   let label = '';
   const p = convPressure(c.pressure, u);
   if (p != null) {
     const mid = Math.round((Hh / 2 + 30) / gap);
     const y = -30 + mid * gap;
     const a = 14 + (mid % 3) * 5;
-    // Point on the curve at t = 0.9 (near the right edge, away from the temperature and the condition text)
-    const t = 0.9, mt = 1 - t;
-    const px = mt ** 3 * -20 + 3 * mt * mt * t * 260 + 3 * mt * t * t * 560 + t ** 3 * 920;
-    const py = mt ** 3 * y + 3 * mt * mt * t * (y - a) + 3 * mt * t * t * (y + a * 1.6) + t ** 3 * (y - a * 0.4);
-    const text = u.pressure === 'inHg' ? p.toFixed(2) : String(Math.round(p));
-    label = `<text class="isobar-label" x="${px.toFixed(1)}" y="${(py + 4).toFixed(1)}" text-anchor="middle">${text}</text>`;
+    const bez = (t, p0, p1, p2, p3) => { const mt = 1 - t; return mt ** 3 * p0 + 3 * mt * mt * t * p1 + 3 * mt * t * t * p2 + t ** 3 * p3; };
+    const right = W - 18; // the panel's padding
+    const cx = right - 30; // about the middle of the label, where it meets the line
+    let lo = 0, hi = 1;
+    for (let i = 0; i < 30; i++) { const m = (lo + hi) / 2; if (bez(m, -20, 260, 560, 920) < cx) lo = m; else hi = m; }
+    const py = bez(lo, y, y - a, y + a * 1.6, y - a * 0.4);
+    const num = u.pressure === 'inHg' ? p.toFixed(2) : String(Math.round(p));
+    label = `<text class="isobar-label" x="${right}" y="${(py + 4).toFixed(1)}" text-anchor="end">${num}<tspan class="isobar-unit"> ${u.pressure === 'inHg' ? 'inHg' : 'hPa'}</tspan></text>`;
   }
   return `<svg class="now-isobars" viewBox="0 0 ${W} ${Hh}" preserveAspectRatio="xMaxYMid slice" aria-hidden="true" focusable="false" data-gap="${gap}">
       <g class="isobar-lines">${lines.join('')}</g>${label}</svg>`;

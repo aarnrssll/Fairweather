@@ -1240,11 +1240,13 @@ async function main() {
         return {
           hidden: svg.getAttribute('aria-hidden') === 'true', lines: svg.querySelectorAll('.isobar-lines path').length,
           label: svg.querySelector('.isobar-label')?.textContent, want: convPressure(v.current.pressure, u).toFixed(2),
+          rightGap: Math.round(document.querySelector('.now.panel').getBoundingClientRect().right - svg.querySelector('.isobar-label').getBoundingClientRect().right),
           gap: Number(svg.dataset.gap), wantGap: isobarSpacing(v.current.pressureTrend?.change),
           steady: isobarSpacing(0.3), fast: isobarSpacing(6), none: isobarSpacing(null),
         };
       });
-      check(iso.hidden && iso.lines >= 4 && iso.label === iso.want, `isobars run behind the temperature, labelled with the current pressure (${iso.label} inHg), hidden from screen readers`);
+      check(iso.hidden && iso.lines >= 4 && iso.label === `${iso.want} inHg` && iso.rightGap >= 12 && iso.rightGap <= 24,
+        `isobars run behind the temperature, labelled with the current pressure and its unit (${iso.label}), right-aligned to the panel's inner edge (${iso.rightGap} px in), hidden from screen readers`);
       check(iso.gap === iso.wantGap && iso.fast < iso.steady && iso.fast >= 12 && iso.steady <= 34, `their spacing follows the 3-hour pressure change: wide when steady (${iso.steady}), tight when fast (${iso.fast})`);
       await shot(page, 'instrument');
       check(errors.length === 0, `no page errors${errors.length ? `: ${errors.join(' | ')}` : ''}`);
