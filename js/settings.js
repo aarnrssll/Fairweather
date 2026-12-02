@@ -69,7 +69,7 @@ export function getUnits() { return read(K.units, null) || { ...UNIT_PRESETS.us 
 export function setUnits(u) { write(K.units, u); }
 
 // ---- Main-screen layout: order and visibility of sections, condition tiles and graphs ----
-export const SECTIONS = [['daily', '7-day forecast'], ['graph', 'Forecast graph'], ['radar', 'Radar']];
+export const SECTIONS = [['daily', 'Next 7 days'], ['graph', 'Forecast graph'], ['radar', 'Radar']];
 // Third value: shown by default. New graphs and tiles start switched off.
 export const GRAPHS = [
   ['temp', 'Temperature'], ['precip', 'Precipitation & clouds'], ['wind', 'Wind'], ['pressure', 'Pressure'],

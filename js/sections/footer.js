@@ -12,7 +12,7 @@ export function footerHtml(m) {
     note = '<p class="foot-note backup-note">The main forecast service (Open-Meteo) isn’t responding, so this is the National Weather Service forecast. Pressure, cloud layers, UV and air quality are unavailable until it’s back.</p>';
   }
   return `${note}
-    <p>Updated ${timeAgo(m.fetchedAt)} · ${escapeHtml(fmtWeekday(m.fetchedAt, m.timezone))} ${escapeHtml(fmtTime(m.fetchedAt, m.timezone))}</p>
+    <p>Updated ${timeAgo(m.fetchedAt)} <span class="foot-when">(${escapeHtml(fmtWeekday(m.fetchedAt, m.timezone))} ${escapeHtml(fmtTime(m.fetchedAt, m.timezone))})</span></p>
     <p class="foot-support"><a class="support-link" href="${SUPPORT_URL}" target="_blank" rel="noopener">${CUP} Support Fairweather</a></p>
 `;
 }

@@ -37,7 +37,7 @@ last forecast it loaded.
   the 7-day forecast (data from Open-Meteo).
 - **Radar map:** the last 2 hours of radar around the place, with play/pause, a time slider and a
   full-screen mode you can pan and zoom (tap the map or the full-screen button to open it). NOAA/NWS radar for the lower 48 states, RainViewer elsewhere.
-- **7-day forecast.** Tap a day (the chevron shows it opens) to read the National Weather Service forecast text.
+- **Next 7 days.** Tap a day (the chevron shows it opens) to read the National Weather Service forecast text.
 - **Severe weather alerts** (US) as a banner; tap for full details and instructions.
 - **Locations:** use your current location, search by city, "City, State" or ZIP code, and save
   **favorites**. Swipe left or right to move between them. Favorites are stored on the phone.
@@ -46,14 +46,14 @@ last forecast it loaded.
     colors and Dark the "Midnight" colors.
   - Units for each measurement: temperature (°F/°C), wind (mph, km/h, m/s, knots), precipitation (in/mm)
     and pressure (inHg/hPa), with quick **US** and **Metric** presets.
-  - Main screen: show, hide and reorder the 7-day forecast, Forecast graph and Radar sections (in that order by
+  - Main screen: show, hide and reorder the Next 7 days, Forecast graph and Radar sections (in that order by
     default).
   - Forecast graph: time period (1, 2, 3, 5, 7, 10 or 14 days; periods over 7 days use Open-Meteo, since
     NWS forecasts stop at 7 days), and show, hide and reorder the Temperature, Precipitation & clouds, Wind
     and Pressure graphs, plus Humidity, UV index, Pressure change (3 h), Snow depth and Freezing level graphs
     (off by default). Extras (off by default): a
     feels-like line on the Temperature graph, and a chance-of-precipitation row on the Precipitation graph.
-  - Condition tiles: show, hide and reorder Wind, Humidity, Pressure, Air quality, UV index, Sunrise & sunset and
+  - Current conditions: show, hide and reorder the Wind, Humidity, Pressure, Air quality, UV index, Sunrise & sunset and
     Snow (off by default). Snow depth and elevations follow the precipitation unit (in and ft, or cm and m).
   - Settings are saved on the phone; "Reset layout to default" restores the original layout.
   - About: app version, where the current conditions come from for the place you're viewing (a nearby
@@ -81,7 +81,21 @@ last forecast it loaded.
 | [RainViewer](https://www.rainviewer.com/api.html) | Radar outside the lower 48 (free for personal use, with credit) |
 | [OpenStreetMap](https://www.openstreetmap.org/copyright) | Base map under the radar |
 
-The map uses [Leaflet](https://leafletjs.com/) 1.9.4, included in `vendor/leaflet` (BSD-2-Clause).
+The map uses [Leaflet](https://leafletjs.com/) 1.9.4, included in `vendor/leaflet` (BSD-2-Clause). Text is set in
+[Barlow and Barlow Condensed](https://github.com/jpt/barlow) by Jeremy Tribby, included in `vendor/fonts` (SIL Open
+Font License 1.1, see `vendor/fonts/OFL-*.txt`).
+
+## Design
+"Weather instrument": the look borrows from barometers, aviation and marine charts and pressure maps.
+- **Colors:** chart paper and ink, with aeronautical-chart magenta as the one accent (links, buttons, selection,
+  the graph's "now" line). Ocean (light) and Midnight (dark) use the same roles; every text color passes 4.5:1
+  contrast (checked by the tests).
+- **Type:** Barlow for text, Barlow Condensed for numbers read at a glance (the temperature, readouts, 7-day
+  highs and lows, graph axes). Sentence case throughout, no ALL CAPS.
+- **The current conditions** are the one instrument face on the page. Isobar lines behind the temperature are
+  spaced by the 3-hour pressure change (wide when steady, tight when it changes fast), and one carries the current
+  pressure, as on a pressure map. The readouts below are divided by fine rules. Other sections sit directly on the
+  page under their headings.
 
 Under the condition tiles, a source line says where "now" comes from ("Station KBJC · 12 min ago", "Model
 estimate", "Forecast for this hour" or "NWS forecast"), with a note there when NWS data didn't load.
