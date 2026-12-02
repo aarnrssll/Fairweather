@@ -519,6 +519,11 @@ body.radar-full { overflow: hidden; }
 /* Keep the map library's internal layers (z-index up to 1000) inside the map, below sheets and dialogs. */
 .radar-map { position: relative; isolation: isolate; z-index: 0; }
 .setting-stack { flex-direction: column; align-items: stretch; gap: 8px; padding: 12px 14px; }
+/* Graph time period: a slider with its value beside the label */
+.days-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+.days-value { font-family: var(--font-num); font-size: 19px; font-weight: 600; }
+.days-slider { width: 100%; height: 44px; margin: 0; accent-color: var(--accent); touch-action: pan-y; }
+.days-scale { display: flex; justify-content: space-between; margin-top: -8px; font-size: 13px; color: var(--text-secondary); }
 .segmented-full { display: flex; }
 .segmented-full button { flex: 1; min-width: 0; padding: 0 4px; white-space: nowrap; }
 .segmented-full button.is-on { flex: 1.8; }

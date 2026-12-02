@@ -13,7 +13,7 @@ last forecast it loaded.
 - **Rain in the next 2 hours:** when rain or snow is falling or due within 2 hours, the current conditions say so
   ("Rain starting in about 25 min", "Light snow, stopping in about 40 min") above a chart of 15-minute bars showing
   how hard it falls. From Open-Meteo's 15-minute forecast; hidden on dry days and during the NWS backup.
-- **Forecast graph:** up to 14 days (7 by default), hour by hour, in up to seven panels on one time axis:
+- **Forecast graph:** up to 10 days (7 by default), hour by hour, in up to seven panels on one time axis:
   - temperature, with daily highs and lows and weather icons
   - precipitation (rain, showers, snow) with low, mid and high cloud cover
   - wind speed, gusts and direction arrows
@@ -48,7 +48,7 @@ last forecast it loaded.
     and pressure (inHg/hPa), with quick **US** and **Metric** presets.
   - Main screen: show, hide and reorder the Next 7 days, Forecast graph and Radar sections (in that order by
     default).
-  - Forecast graph: time period (1, 2, 3, 5, 7, 10 or 14 days; periods over 7 days use Open-Meteo, since
+  - Forecast graph: time period (a slider from 1 to 10 days; periods over 7 days use Open-Meteo, since
     NWS forecasts stop at 7 days), and show, hide and reorder the Temperature, Precipitation & clouds, Wind
     and Pressure graphs, plus Humidity, UV index, Pressure change (3 h), Snow depth and Freezing level graphs
     (off by default). Extras (off by default): a

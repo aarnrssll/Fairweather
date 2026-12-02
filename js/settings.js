@@ -14,7 +14,7 @@ import { UNIT_PRESETS } from './format.js';
 
 const K = { version: 'wx.settingsVersion', units: 'wx.units', theme: 'wx.theme', layout: 'wx.layout', graphHint: 'wx.graphHintSeen' };
 
-export const SETTINGS_VERSION = 3;
+export const SETTINGS_VERSION = 4;
 
 /**
  * Upgrade steps, keyed by the version they upgrade *to*. Each receives the saved settings
@@ -34,6 +34,11 @@ export const MIGRATIONS = {
     add(s.layout?.graphs, 'snowdepth');
     add(s.layout?.graphs, 'freeze');
     add(s.layout?.tiles, 'snow');
+    return s;
+  },
+  // 4: the graph shows at most 10 days (it used to offer 14).
+  4: (s) => {
+    if (s.layout && s.layout.graphDays > GRAPH_DAYS_MAX) s.layout.graphDays = GRAPH_DAYS_MAX;
     return s;
   },
 };
@@ -77,7 +82,9 @@ export const GRAPHS = [
   ['snowdepth', 'Snow depth', false], ['freeze', 'Freezing level', false],
 ];
 export const GRAPH_EXTRAS = [['feels', 'Feels like on the Temperature graph'], ['pop', 'Chance of precipitation on the Precipitation graph']];
-export const GRAPH_DAYS = [1, 2, 3, 5, 7, 10, 14];
+// The graph's time period: 1 to 10 days (the finest ensemble forecasts reach 10 days, and a longer graph is mostly guesswork).
+export const GRAPH_DAYS_MIN = 1;
+export const GRAPH_DAYS_MAX = 10;
 const DEFAULT_GRAPH_DAYS = 7;
 export const TILES = [['wind', 'Wind'], ['humidity', 'Humidity'], ['pressure', 'Pressure'], ['aqi', 'Air quality'], ['uv', 'UV index'], ['sun', 'Sunrise & sunset'],
   ['snow', 'Snow', false]];
@@ -92,5 +99,11 @@ export function defaultLayout() {
     graphExtras: Object.fromEntries(GRAPH_EXTRAS.map(([id]) => [id, false])),
   };
 }
-export function getLayout() { return read(K.layout, null) || defaultLayout(); }
+export function getLayout() {
+  const l = read(K.layout, null) || defaultLayout();
+  // Keep the time period a whole number within range, whatever was saved.
+  const d = Math.round(Number(l.graphDays));
+  l.graphDays = Number.isFinite(d) ? Math.min(GRAPH_DAYS_MAX, Math.max(GRAPH_DAYS_MIN, d)) : DEFAULT_GRAPH_DAYS;
+  return l;
+}
 export function setLayout(l) { write(K.layout, l); }
