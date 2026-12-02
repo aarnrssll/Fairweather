@@ -194,6 +194,7 @@ export function buildBackupModel(place, grid, nwsData, now = Date.now()) {
       kind: nwsTextKind(obs.text) || current.kind,
       text: obs.text || current.text,
       station: obs.stationName,
+      stationId: obs.stationId,
     };
   }
 

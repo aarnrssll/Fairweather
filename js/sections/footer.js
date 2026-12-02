@@ -1,4 +1,5 @@
-// Footer: when the weather was updated, notes when NWS data is missing, and the support link.
+// Footer: when the weather was updated, the note when the NWS backup is in use, and the support link.
+// (Notes about missing NWS data sit with the current conditions' source line, in now.js.)
 
 import { fmtTime, fmtWeekday, timeAgo, escapeHtml } from '../format.js';
 
@@ -7,8 +8,6 @@ const CUP = '<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true">
 
 export function footerHtml(m) {
   let note = '';
-  if (m.nwsStatus === 'unavailable') note = '<p class="foot-note">NWS unavailable right now — showing Open-Meteo data only.</p>';
-  else if (m.nwsStatus === 'partial') note = '<p class="foot-note">Some NWS data didn’t load — gaps filled from Open-Meteo.</p>';
   if (m.backup) {
     note = '<p class="foot-note backup-note">The main forecast service (Open-Meteo) isn’t responding, so this is the National Weather Service forecast. Pressure, cloud layers, UV and air quality are unavailable until it’s back.</p>';
   }

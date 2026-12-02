@@ -1,6 +1,6 @@
 // 7-day forecast: one row per day (expands for the forecast text).
 
-import { weatherIcon, moonIcon } from '../icons.js';
+import { weatherIcon, moonIcon, ICON } from '../icons.js';
 import { tempColorForUnits } from '../meteogram.js';
 import { moonFor, illumination, phaseName } from '../moon.js';
 import { fmtTemp, fmtPrecip, fmtWeekday, codeKind, codeText, escapeHtml, convTemp } from '../format.js';
@@ -33,6 +33,7 @@ export function dailyHtml(m, u) {
         <span class="day-lo">${fmtTemp(d.low, u)}</span>
         <span class="day-bar" aria-hidden="true"><span style="left:${left.toFixed(1)}%;width:${width.toFixed(1)}%;background:linear-gradient(90deg,${c1},${c2})"></span></span>
         <span class="day-hi">${fmtTemp(d.high, u)}</span>
+        <span class="day-chev" aria-hidden="true">${ICON.chevronDown}</span>
       </button>
       <div class="day-details" id="day-${k}" hidden>${details}</div>
     </li>`;

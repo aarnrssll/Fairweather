@@ -139,9 +139,10 @@ function shiftedGrid() {
   return g;
 }
 
-async function newPage(browser, { seed, geo, colorScheme = 'light', sw = false, ...opt } = {}) {
+async function newPage(browser, { seed, geo, colorScheme = 'light', sw = false, device, viewport, ...opt } = {}) {
   const context = await browser.newContext({
-    ...devices['iPhone 13'],
+    ...(device ? devices[device] : devices['iPhone 13']),
+    ...(viewport ? { viewport } : {}),
     colorScheme,
     serviceWorkers: sw ? 'allow' : 'block',
   });
@@ -227,7 +228,9 @@ async function main() {
       await page.click('#alert-dialog .dlg-close');
       const ab = await about(page);
       check(ab.includes('Observed at Granby') && ab.includes('Current conditions · Georgetown, CO'), 'About says current conditions come from the NWS station');
-      check(await page.locator('.now-source').count() === 0, 'the source line is no longer on the main screen');
+      const stationId = fx('nws-stations.json').features[0].properties.stationIdentifier;
+      const src = await text(page, '.now-source');
+      check(new RegExp(`^Station ${stationId} · (just now|\\d+ min ago)$`).test(src), `the main screen says where "now" comes from (${src})`);
       // Sheets must cover the radar map (its layers use z-index up to 1000)
       await page.locator('.radar-card').scrollIntoViewIfNeeded();
       await page.click('#settings-btn');
@@ -589,7 +592,8 @@ async function main() {
       await page.goto(BASE);
       await loaded(page);
       await page.waitForFunction(() => window.__wx.state.model);
-      check((await text(page, '.foot')).includes('NWS unavailable'), 'shows "NWS unavailable" note');
+      check((await text(page, '.now .now-note')).includes('NWS unavailable') && !(await text(page, '.foot')).includes('NWS unavailable'), 'shows the "NWS unavailable" note next to the source line, not at the bottom');
+      check((await text(page, '.now-source')) === 'Model estimate', 'without NWS, the source line says "Model estimate"');
       check((await about(page)).includes('Model estimate (Open-Meteo)'), 'still shows Open-Meteo data');
       check(errors.length === 0, 'no page errors');
       await context.close();
@@ -1037,6 +1041,147 @@ async function main() {
       check(!ro2.includes('Snow depth') && !ro2.includes('Freezing level'), 'their readout entries go away when the graphs are off');
       check(errors.length === 0, `no page errors${errors.length ? `: ${errors.join(' | ')}` : ''}`);
       await context.close();
+    }
+
+    // Fixes from the design critique (Dec 2026)
+    console.log('Design critique fixes');
+    {
+      const { page, errors, context } = await newPage(browser, { seed: { 'wx.last': { type: 'place', place: GEORGETOWN } }, nearStation: true });
+      await page.goto(BASE);
+      await loaded(page);
+      await page.waitForFunction(() => window.__wx.state.model?.nwsStatus === 'ok');
+      // #1 The same numbers everywhere
+      const nums = await page.evaluate(async () => {
+        const { convTemp } = await import('./js/format.js');
+        const v = window.__wx.state.view, u = window.__wx.state.units;
+        const days = v.daily.slice(v.todayIdx, v.todayIdx + 7);
+        const r = (c) => String(Math.round(convTemp(c, u)));
+        const list = [...document.querySelectorAll('.day')].map((d) => [d.querySelector('.day-hi').textContent.replace('°', ''), d.querySelector('.day-lo').textContent.replace('°', '')]);
+        const graphHi = [...document.querySelectorAll('#graph .mg-hi')].map((e) => e.textContent);
+        const graphLo = [...document.querySelectorAll('#graph .mg-lo')].map((e) => e.textContent);
+        return {
+          listOk: list.every(([hi, lo], k) => hi === r(days[k].high) && lo === r(days[k].low)),
+          graphOk: graphHi.length >= 6 && graphHi.every((t) => days.some((d) => r(d.high) === t)) && graphHi.every((t, k) => t === r(days[k].high)),
+          loOk: graphLo.every((t) => days.some((d) => r(d.low) === t)),
+          graphHi: graphHi.join(' '), listHi: list.map((x) => x[0]).join(' '),
+        };
+      });
+      check(nums.listOk && nums.graphOk && nums.loOk, `the graph's daily highs and lows are the 7-day list's numbers (graph ${nums.graphHi} · list ${nums.listHi})`);
+      const nowRo = await page.evaluate(async () => {
+        const { fmtWind, fmtTemp, compass } = await import('./js/format.js');
+        const { nowIndex } = await import('./js/weather.js');
+        const v = window.__wx.state.view, u = window.__wx.state.units, c = v.current;
+        const ro = () => document.querySelector('#graph .mg-readout').textContent.replace(/\s+/g, '');
+        const atNow = ro();
+        const g = window.__wx.state.graph;
+        const i0 = v.hourly.time.findIndex((t) => t >= v.daily[v.todayIdx].date);
+        const k = g.selected + 5;
+        g.select(k);
+        const H = v.hourly, i = i0 + k;
+        return {
+          atNow, later: ro(), source: c.source,
+          wantNow: [`Temp ${fmtTemp(c.tempC, u)}`, `Wind ${fmtWind(c.windKmh, u)} ${compass(c.windDir)}`, `Gusts ${fmtWind(c.gustKmh, u)}`],
+          wantLater: [`Temp ${fmtTemp(H.temp[i], u)}`, `Wind ${fmtWind(H.wind[i], u)} ${compass(H.windDir[i])}`],
+          tile: document.querySelector('.now-temp').textContent,
+        };
+      });
+      const ns = (x) => x.replace(/\s+/g, '');
+      check(nowRo.source === 'NWS' && nowRo.wantNow.every((w) => nowRo.atNow.includes(ns(w))) && nowRo.atNow.includes(`Temp${nowRo.tile}`),
+        `at "Now" the graph reads the same station values as the tiles (${nowRo.wantNow.join(', ')})`);
+      check(nowRo.wantLater.every((w) => nowRo.later.includes(ns(w))), `other hours read the forecast (${nowRo.wantLater.join(', ')})`);
+      // #2 Hidden taps
+      const chev = await page.evaluate(() => ({ rows: document.querySelectorAll('.day').length, chevs: document.querySelectorAll('.day-row .day-chev svg').length }));
+      check(chev.rows === 7 && chev.chevs === 7, 'every 7-day row has a chevron');
+      await page.click('.day-row >> nth=1');
+      await page.waitForTimeout(350); // let the chevron finish turning
+      const turned = await page.evaluate(() => getComputedStyle(document.querySelectorAll('.day-chev')[1]).transform);
+      check(turned !== 'none' && (await page.locator('.day-row >> nth=1').getAttribute('aria-expanded')) === 'true', `its chevron turns when the day opens (${turned})`);
+      const fade = () => page.evaluate(() => !document.querySelector('#graph .mg-fade').hidden);
+      check(await fade(), 'the graph fades at the right edge while there is more to scroll to');
+      await page.evaluate(() => { const sc = document.querySelector('#graph .mg-scroll'); sc.scrollLeft = sc.scrollWidth; });
+      await page.waitForTimeout(150);
+      check(!(await fade()), 'the fade goes away at the end of the graph');
+      check(await page.locator('#graph-tip').isVisible() && (await text(page, '#graph-tip')).includes('Tap the graph'), 'a hint explains tapping and swiping the graph on first visit');
+      await page.locator('#graph .mg-scroll').click({ position: { x: 60, y: 200 } });
+      check(!(await page.locator('#graph-tip').isVisible()), 'the hint goes away after the first tap on the graph');
+      // #3 Graph labels
+      const gl = await page.evaluate(() => {
+        const titles = [...document.querySelectorAll('#graph .mg-title')].map((e) => ({ text: e.textContent, top: parseFloat(e.style.top), h: e.offsetHeight }));
+        const key = document.querySelector('#graph .mg-key');
+        const keyFits = !!key && key.scrollWidth <= key.clientWidth + 1;
+        const pr = titles.find((t) => t.text.startsWith('Precip')), next = titles[titles.indexOf(pr) + 1];
+        const ticks = [...document.querySelectorAll('#graph .mg-axis .mg-tick')].map((t) => ({ text: t.textContent, y: Number(t.getAttribute('y')) }));
+        const precipTicks = ticks.filter((t) => t.y > pr.top && t.y < next.top && !/High|Mid|Low|Cloud|Chance/.test(t.text)).map((t) => t.text);
+        const nowLines = [...document.querySelectorAll('#graph .mg-now')].map((l) => [Number(l.getAttribute('y1')), Number(l.getAttribute('y2'))]);
+        const crossesTitle = nowLines.some(([a, b]) => titles.some((t) => a < t.top + t.h && b > t.top));
+        // Pressure line's vertical spread vs the pressure axis
+        const pt = titles.find((t) => t.text.startsWith('Pressure (')), pn = titles[titles.indexOf(pt) + 1];
+        const pTicks = ticks.filter((t) => t.y > pt.top && (!pn || t.y < pn.top)).map((t) => t.y);
+        const ys = [...document.querySelector('#graph .mg-press').getAttribute('d').matchAll(/[ML][\d.]+ ([\d.]+)/g)].map((m) => Number(m[1]));
+        return {
+          key: pr.text, keyFits, precipTicks: precipTicks.join(' '), panels: titles.length, nowLines: nowLines.length, crossesTitle,
+          spread: (Math.max(...ys) - Math.min(...ys)) / (Math.max(...pTicks) - Math.min(...pTicks)),
+        };
+      });
+      check(gl.key.includes('Cloud cover') && gl.key.includes('★') && gl.keyFits, `the precipitation key explains cloud cover and the snow star, and fits on a phone (${gl.key.replace(/\s+/g, ' ')})`);
+      check(gl.precipTicks.split(' ')[0] === '0', `the precipitation axis starts at 0 (${gl.precipTicks})`);
+      check(gl.spread >= 0.5, `the pressure scale fits the data: the line uses ${Math.round(gl.spread * 100)}% of the panel height`);
+      check(gl.nowLines === gl.panels && !gl.crossesTitle, `the "now" line is drawn in each of the ${gl.panels} panels and never through a title`);
+      // #5 Source of "now", and #6 gusts only when they matter
+      check(/^Station KGNB · /.test(await text(page, '.now-source')), 'the source line names the NWS station');
+      const gusts = await page.evaluate(async () => {
+        const { nowHtml } = await import('./js/sections/now.js');
+        const v = window.__wx.state.view, u = window.__wx.state.units, tiles = [{ id: 'wind', visible: true }];
+        const tile = (wind, gust) => { const d = document.createElement('div'); d.innerHTML = nowHtml({ ...v, current: { ...v.current, windKmh: wind, gustKmh: gust } }, { units: u, tiles }); return d.querySelector('[data-tile="wind"]').textContent; };
+        return { close: tile(10, 16), far: tile(10, 30) };
+      });
+      check(!gusts.close.includes('Gusts') && gusts.far.includes('Gusts'), 'gusts show only when they are at least 5 mph (8 km/h) above the wind');
+      // #7 Radar controls
+      await page.locator('.radar-card').scrollIntoViewIfNeeded();
+      check(!(await page.locator('.radar .leaflet-control-zoom').isVisible()), 'the inline radar has no +/− buttons');
+      const sizes = await page.$$eval('.radar-play, .radar-expand', (els) => els.map((e) => [e.offsetWidth, e.offsetHeight]));
+      check(sizes.every(([w, h]) => w >= 44 && h >= 44), `radar buttons are at least 44×44 px (${sizes.map((x) => x.join('×')).join(', ')})`);
+      await page.locator('.radar-map').click({ position: { x: 150, y: 120 } });
+      check(await page.locator('.radar.is-full').count() === 1, 'tapping the inline map opens the radar full screen');
+      const zoom = await page.$$eval('.radar .leaflet-control-zoom a', (els) => els.map((e) => [e.offsetWidth, e.offsetHeight]));
+      check(zoom.length === 2 && zoom.every(([w, h]) => w >= 44 && h >= 44), `full screen has +/− at 44 px (${zoom.map((x) => x.join('×')).join(', ')})`);
+      await page.keyboard.press('Escape');
+      await page.reload();
+      await loaded(page);
+      check(!(await page.locator('#graph-tip').isVisible()), 'the graph hint stays gone after a reload');
+      check(errors.length === 0, `no page errors${errors.length ? `: ${errors.join(' | ')}` : ''}`);
+      await context.close();
+    }
+    {
+      // #4 Install steps for each platform, and #8 the desktop header
+      const steps = {};
+      for (const [name, device, viewport] of [['iPhone', 'iPhone 13'], ['Android', 'Pixel 7'], ['desktop', 'Desktop Chrome', { width: 1440, height: 900 }]]) {
+        const { page, errors, context } = await newPage(browser, { device, viewport });
+        await page.goto(BASE);
+        await page.waitForSelector('#welcome-install');
+        const link = await text(page, '#welcome-install');
+        await page.click('#welcome-install');
+        steps[name] = { link, body: await text(page, '#install-dialog'), errors };
+        if (name === 'desktop') {
+          await page.keyboard.press('Escape');
+          await page.evaluate(() => { localStorage.setItem('wx.last', JSON.stringify({ type: 'place', place: { name: 'Georgetown', admin1: 'Colorado', country: 'United States', countryCode: 'US', lat: 39.7061, lon: -105.6975, elevation: 2597 } })); });
+          await page.reload();
+          await loaded(page);
+          steps.header = await page.evaluate(() => {
+            const card = document.querySelector('.card.now').getBoundingClientRect();
+            const name = document.querySelector('.loc-name').getBoundingClientRect();
+            const gear = document.querySelector('#settings-btn').getBoundingClientRect();
+            return { left: Math.round(name.left - card.left), right: Math.round(card.right - gear.right) };
+          });
+        }
+        await context.close();
+      }
+      check(steps.iPhone.body.includes('Safari') && steps.iPhone.body.includes('Add to Home Screen'), 'iPhone visitors get the Safari steps');
+      check(steps.Android.body.includes('Chrome') && steps.Android.body.includes('⋮') && !steps.Android.body.includes('Safari') && steps.Android.link.includes('Home Screen'), 'Android visitors get the Chrome steps, with no mention of Safari');
+      check(steps.desktop.body.includes('Install Fairweather') && steps.desktop.body.includes('address bar') && !steps.desktop.body.includes('iPhone') && steps.desktop.link.includes('this computer'), 'desktop visitors get the Chrome/Edge install steps');
+      check(Math.abs(steps.header.left) <= 2 && steps.header.right >= -2 && steps.header.right <= 6, `at 1440 px the header lines up with the content column (place name ${steps.header.left} px, gear ${steps.header.right} px from the column's edges)`);
+      const errs = Object.values(steps).flatMap((x) => x.errors || []);
+      check(errs.length === 0, `no page errors${errs.length ? `: ${errs.join(' | ')}` : ''}`);
     }
 
     // Full-screen graph, following the phone's rotation
