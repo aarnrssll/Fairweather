@@ -10,7 +10,11 @@ export const HOURLY_VARS = [
   'temperature_2m', 'apparent_temperature', 'relative_humidity_2m', 'dew_point_2m', 'uv_index', 'precipitation', 'rain', 'showers', 'snowfall', 'precipitation_probability',
   'cloud_cover_low', 'cloud_cover_mid', 'cloud_cover_high',
   'wind_speed_10m', 'wind_gusts_10m', 'wind_direction_10m', 'pressure_msl', 'weather_code', 'is_day',
+  'snow_depth', 'freezing_level_height',
 ];
+// Every 15 minutes, for "rain in the next 2 hours". 4 hours ahead, so saved data still covers 2 hours for a while.
+export const MINUTELY_VARS = ['precipitation', 'rain', 'snowfall'];
+const MINUTELY_AHEAD = 16;
 const CURRENT_VARS = [
   'temperature_2m', 'apparent_temperature', 'relative_humidity_2m', 'weather_code', 'is_day',
   'wind_speed_10m', 'wind_gusts_10m', 'wind_direction_10m', 'pressure_msl', 'precipitation',
@@ -75,6 +79,8 @@ export function forecastUrl(place, days = 7) {
     current: CURRENT_VARS.join(','),
     hourly: HOURLY_VARS.join(','),
     daily: DAILY_VARS.join(','),
+    minutely_15: MINUTELY_VARS.join(','),
+    forecast_minutely_15: String(MINUTELY_AHEAD),
   });
   if (place.elevation != null) p.set('elevation', String(Math.round(place.elevation)));
   return `${FORECAST}?${p}`;

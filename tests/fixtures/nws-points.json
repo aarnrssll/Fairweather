@@ -92,15 +92,15 @@
         "timeZone": "America/Denver",
         "radarStation": "KFTG",
         "astronomicalData": {
-            "sunrise": "2026-11-29T07:02:48-07:00",
-            "sunset": "2026-11-29T16:39:33-07:00",
-            "transit": "2026-11-29T11:51:11-07:00",
-            "civilTwilightBegin": "2026-11-29T06:33:10-07:00",
-            "civilTwilightEnd": "2026-11-29T17:09:11-07:00",
-            "nauticalTwilightBegin": "2026-11-29T05:59:49-07:00",
-            "nauticalTwilightEnd": "2026-11-29T17:42:32-07:00",
-            "astronomicalTwilightBegin": "2026-11-29T05:27:23-07:00",
-            "astronomicalTwilightEnd": "2026-11-29T18:14:58-07:00"
+            "sunrise": "2026-12-01T07:04:48-07:00",
+            "sunset": "2026-12-01T16:39:01-07:00",
+            "transit": "2026-12-01T11:51:55-07:00",
+            "civilTwilightBegin": "2026-12-01T06:35:04-07:00",
+            "civilTwilightEnd": "2026-12-01T17:08:46-07:00",
+            "nauticalTwilightBegin": "2026-12-01T06:01:37-07:00",
+            "nauticalTwilightEnd": "2026-12-01T17:42:12-07:00",
+            "astronomicalTwilightBegin": "2026-12-01T05:29:07-07:00",
+            "astronomicalTwilightEnd": "2026-12-01T18:14:42-07:00"
         },
         "nwr": {
             "transmitter": "KEC76",

@@ -14,7 +14,7 @@ import { UNIT_PRESETS } from './format.js';
 
 const K = { version: 'wx.settingsVersion', units: 'wx.units', theme: 'wx.theme', layout: 'wx.layout' };
 
-export const SETTINGS_VERSION = 2;
+export const SETTINGS_VERSION = 3;
 
 /**
  * Upgrade steps, keyed by the version they upgrade *to*. Each receives the saved settings
@@ -26,6 +26,14 @@ export const MIGRATIONS = {
   // 2: the "Pressure change (3 h)" graph was added; saved layouts get it, switched off.
   2: (s) => {
     if (s.layout?.graphs && !s.layout.graphs.some((g) => g.id === 'ptrend')) s.layout.graphs.push({ id: 'ptrend', visible: false });
+    return s;
+  },
+  // 3: snow and mountain conditions: "Snow depth" and "Freezing level" graphs and a "Snow" tile, switched off.
+  3: (s) => {
+    const add = (list, id) => { if (list && !list.some((x) => x.id === id)) list.push({ id, visible: false }); };
+    add(s.layout?.graphs, 'snowdepth');
+    add(s.layout?.graphs, 'freeze');
+    add(s.layout?.tiles, 'snow');
     return s;
   },
 };
@@ -58,15 +66,17 @@ export function setUnits(u) { write(K.units, u); }
 
 // ---- Main-screen layout: order and visibility of sections, condition tiles and graphs ----
 export const SECTIONS = [['daily', '7-day forecast'], ['graph', 'Forecast graph'], ['radar', 'Radar']];
-// Third value: shown by default. New graphs start switched off.
+// Third value: shown by default. New graphs and tiles start switched off.
 export const GRAPHS = [
   ['temp', 'Temperature'], ['precip', 'Precipitation & clouds'], ['wind', 'Wind'], ['pressure', 'Pressure'],
   ['humidity', 'Humidity', false], ['uv', 'UV index', false], ['ptrend', 'Pressure change (3 h)', false],
+  ['snowdepth', 'Snow depth', false], ['freeze', 'Freezing level', false],
 ];
 export const GRAPH_EXTRAS = [['feels', 'Feels like on the Temperature graph'], ['pop', 'Chance of precipitation on the Precipitation graph']];
 export const GRAPH_DAYS = [1, 2, 3, 5, 7, 10, 14];
 const DEFAULT_GRAPH_DAYS = 7;
-export const TILES = [['wind', 'Wind'], ['humidity', 'Humidity'], ['pressure', 'Pressure'], ['aqi', 'Air quality'], ['uv', 'UV index'], ['sun', 'Sunrise & sunset']];
+export const TILES = [['wind', 'Wind'], ['humidity', 'Humidity'], ['pressure', 'Pressure'], ['aqi', 'Air quality'], ['uv', 'UV index'], ['sun', 'Sunrise & sunset'],
+  ['snow', 'Snow', false]];
 
 const defaults = (known) => known.map(([id, , shown]) => ({ id, visible: shown !== false }));
 export function defaultLayout() {

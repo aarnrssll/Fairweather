@@ -268,7 +268,10 @@ function drawGraph() {
   const H = state.model.hourly;
   const has = (arr) => !!arr?.some((v) => v != null);
   // Leave out graphs with no data (e.g. pressure and UV while the backup forecast is showing).
-  const hasData = { pressure: has(H.pressure), ptrend: has(H.pressure), uv: has(H.uv), humidity: has(H.humidity) };
+  const hasData = {
+    pressure: has(H.pressure), ptrend: has(H.pressure), uv: has(H.uv), humidity: has(H.humidity),
+    snowdepth: has(H.snowDepth), freeze: has(H.freezeLevel),
+  };
   const draw = (fitHeight) => renderMeteogram(el, forNow(state.model), state.units, {
     panels: state.layout.graphs.filter((x) => x.visible && hasData[x.id] !== false).map((x) => x.id),
     days: state.layout.graphDays,

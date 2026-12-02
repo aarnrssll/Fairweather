@@ -2,8 +2,10 @@
 
 import { weatherIcon, ICON } from '../icons.js';
 import { moonFor } from '../moon.js';
+import { nowcast, BANDS } from '../nowcast.js';
+import { nowIndex } from '../weather.js';
 import {
-  fmtTemp, fmtWind, fmtPressure, fmtTime, fmtCoords, fmtElevation, compass, aqiCategory, uvCategory, escapeHtml,
+  fmtTemp, fmtWind, fmtPressure, fmtTime, fmtCoords, fmtElevation, fmtSnow, compass, aqiCategory, uvCategory, escapeHtml,
 } from '../format.js';
 
 /** Current conditions card. `tiles` is the saved tile list (order and visibility). */
@@ -21,6 +23,18 @@ export function nowHtml(m, { units: u, tiles }) {
       ? `<span class="tile-value">${Math.round(m.aq.usAqi)}</span><span class="tile-sub"><span class="status-dot status-${aq.status}" aria-hidden="true"></span>${aq.label}</span>`
       : '<span class="tile-value">–</span>'}`,
     uv: () => `<span class="tile-label">UV index</span><span class="tile-value">${today?.uv != null ? Math.round(today.uv) : '–'}</span><span class="tile-sub">${uvCategory(today?.uv)}</span>`,
+    snow: () => {
+      const H = m.hourly;
+      const i = nowIndex(H);
+      const depth = H.snowDepth?.[i];
+      if (depth == null) return '<span class="tile-label">Snow</span><span class="tile-value">–</span>';
+      let next24 = 0;
+      for (let k = i + 1; k <= i + 24 && k < H.time.length; k++) next24 += H.snowfall[k] ?? 0;
+      const freeze = H.freezeLevel?.[i];
+      return `<span class="tile-label">Snow</span><span class="tile-value">${unitSplit(fmtSnow(depth, u))}</span>`
+        + `<span class="tile-sub tile-wrap">New 24 h: <span class="nowrap">${fmtSnow(next24, u)}</span></span>`
+        + (freeze != null ? `<span class="tile-sub tile-wrap">Freezing level <span class="nowrap">${fmtElevation(freeze, u)}</span></span>` : '');
+    },
     sun: () => `<span class="tile-label">Sun</span><span class="tile-value tile-small">↑ ${today ? fmtTime(today.sunrise, m.timezone) : '–'}</span><span class="tile-value tile-small">↓ ${today ? fmtTime(today.sunset, m.timezone) : '–'}</span>`,
   };
   const tileIds = tiles.filter((x) => x.visible).map((x) => x.id);
@@ -34,8 +48,28 @@ export function nowHtml(m, { units: u, tiles }) {
     </div>
     <div class="now-text">${escapeHtml(c.text)}</div>
     <div class="now-sub">Feels like ${fmtTemp(c.feelsC, u)} · H ${fmtTemp(today?.high, u)} · L ${fmtTemp(today?.low, u)}</div>
+    ${nowcastHtml(nowcast(m))}
     ${tilesHtml}
     <div class="now-place">${fmtCoords(m.place.lat, m.place.lon)}${m.elevation != null ? ` · ${fmtElevation(m.elevation, u)}` : ''}</div>`;
+}
+
+/** Rain or snow in the next 2 hours: a line of text and eight 15-minute bars (only when something is near). */
+function nowcastHtml(nc) {
+  if (!nc) return '';
+  const W = 40;
+  const H = 28;
+  const bars = nc.slots.map((s, k) => {
+    const heavy = BANDS[s.snow ? 'snow' : 'rain'][1];
+    const h = s.wet ? Math.max(4, Math.min(1, s.mmh / heavy) * H) : 2;
+    const cls = !s.wet ? 'nc-dry' : s.snow ? 'nc-snow' : 'nc-rain';
+    return `<rect class="nc-bar ${cls}" x="${k * W + 3}" y="${(H - h).toFixed(1)}" width="${W - 6}" height="${h.toFixed(1)}" rx="2"/>`;
+  }).join('');
+  const labels = ['Now', '30 min', '1 h', '1½ h', '2 h'].map((l) => `<span>${l}</span>`).join('');
+  return `<div class="nowcast nowcast-${nc.kind}" role="status">
+      <p class="nc-text">${escapeHtml(nc.text)}</p>
+      <svg class="nc-chart" viewBox="0 0 ${W * 8} ${H}" preserveAspectRatio="none" aria-hidden="true">${bars}</svg>
+      <div class="nc-axis" aria-hidden="true">${labels}</div>
+    </div>`;
 }
 
 /** "29.88 inHg" → value with a smaller unit, so tiles fit on narrow phones. */

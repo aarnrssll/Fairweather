@@ -2,10 +2,11 @@
 # Re-record the API responses the smoke test replays. Needs network access to the weather services.
 set -euo pipefail
 cd "$(dirname "$0")/fixtures"
-H='hourly=temperature_2m,apparent_temperature,relative_humidity_2m,dew_point_2m,uv_index,precipitation,rain,showers,snowfall,precipitation_probability,cloud_cover_low,cloud_cover_mid,cloud_cover_high,wind_speed_10m,wind_gusts_10m,wind_direction_10m,pressure_msl,weather_code,is_day'
+H='hourly=temperature_2m,apparent_temperature,relative_humidity_2m,dew_point_2m,uv_index,precipitation,rain,showers,snowfall,precipitation_probability,cloud_cover_low,cloud_cover_mid,cloud_cover_high,wind_speed_10m,wind_gusts_10m,wind_direction_10m,pressure_msl,weather_code,is_day,snow_depth,freezing_level_height'
+M='minutely_15=precipitation,rain,snowfall&forecast_minutely_15=16'
 C='current=temperature_2m,apparent_temperature,relative_humidity_2m,weather_code,is_day,wind_speed_10m,wind_gusts_10m,wind_direction_10m,pressure_msl,precipitation'
 D='daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,precipitation_sum,snowfall_sum,sunrise,sunset,uv_index_max,moon_phase'
-OM="https://api.open-meteo.com/v1/forecast?timezone=auto&timeformat=unixtime&past_days=1&forecast_days=7&$C&$H&$D"
+OM="https://api.open-meteo.com/v1/forecast?timezone=auto&timeformat=unixtime&past_days=1&forecast_days=7&$C&$H&$D&$M"
 AQ='https://air-quality-api.open-meteo.com/v1/air-quality?current=us_aqi,pm2_5&timezone=auto'
 NWS=(-H 'Accept: application/geo+json' -A 'weather-app-fixture-recorder')
 
