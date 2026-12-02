@@ -7,7 +7,6 @@ import { nowcast, BANDS } from '../nowcast.js';
 import { nowIndex } from '../weather.js';
 import {
   fmtTemp, fmtWind, fmtPressure, fmtTime, fmtCoords, fmtElevation, fmtSnow, compass, aqiCategory, uvCategory, escapeHtml, timeAgo,
-  convPressure,
 } from '../format.js';
 
 /** Current conditions card. `tiles` is the saved tile list (order and visibility). */
@@ -73,7 +72,7 @@ export function isobarSpacing(changeHpa) {
   return Math.max(12, Math.min(34, 34 - Math.abs(changeHpa) * 4));
 }
 
-/** Contour lines behind the temperature, as on a pressure map; one carries the current pressure. Decorative. */
+/** Contour lines behind the temperature, as on a pressure map, spaced by how fast the pressure is changing. Decorative. */
 export function isobarHtml(m, u) {
   const c = m.current;
   // Wide enough for a desktop panel at 1:1; on a phone the right-hand part shows (xMaxYMid slice).
@@ -85,22 +84,8 @@ export function isobarHtml(m, u) {
     const a = 14 + (k % 3) * 5; // a little variety in each line's bend
     lines.push(`<path d="M-20 ${y.toFixed(1)} C 260 ${(y - a).toFixed(1)}, 560 ${(y + a * 1.6).toFixed(1)}, 920 ${(y - a * 0.4).toFixed(1)}"/>`);
   }
-  // Label the line nearest the middle with the current pressure (hPa as a whole number, inHg to 2 places).
-  let label = '';
-  const p = convPressure(c.pressure, u);
-  if (p != null) {
-    const mid = Math.round((Hh / 2 + 30) / gap);
-    const y = -30 + mid * gap;
-    const a = 14 + (mid % 3) * 5;
-    // Point on the curve at t = 0.9 (near the right edge, away from the temperature and the condition text)
-    const t = 0.9, mt = 1 - t;
-    const px = mt ** 3 * -20 + 3 * mt * mt * t * 260 + 3 * mt * t * t * 560 + t ** 3 * 920;
-    const py = mt ** 3 * y + 3 * mt * mt * t * (y - a) + 3 * mt * t * t * (y + a * 1.6) + t ** 3 * (y - a * 0.4);
-    const text = u.pressure === 'inHg' ? p.toFixed(2) : String(Math.round(p));
-    label = `<text class="isobar-label" x="${px.toFixed(1)}" y="${(py + 4).toFixed(1)}" text-anchor="middle">${text}</text>`;
-  }
   return `<svg class="now-isobars" viewBox="0 0 ${W} ${Hh}" preserveAspectRatio="xMaxYMid slice" aria-hidden="true" focusable="false" data-gap="${gap}">
-      <g class="isobar-lines">${lines.join('')}</g>${label}</svg>`;
+      <g class="isobar-lines">${lines.join('')}</g></svg>`;
 }
 
 /** Gusts are worth showing only when they're well above the steady wind (at least 5 mph / 8 km/h). */

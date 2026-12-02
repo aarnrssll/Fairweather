@@ -87,14 +87,14 @@ Font License 1.1, see `vendor/fonts/OFL-*.txt`).
 
 ## Design
 "Weather instrument": the look borrows from barometers, aviation and marine charts and pressure maps.
-- **Colors:** chart paper and ink, with aeronautical-chart magenta as the one accent (links, buttons, selection,
+- **Colors:** chart paper and ink, with aeronautical-chart blue as the one accent (links, buttons, selection,
   the graph's "now" line). Ocean (light) and Midnight (dark) use the same roles; every text color passes 4.5:1
   contrast (checked by the tests).
 - **Type:** Barlow for text, Barlow Condensed for numbers read at a glance (the temperature, readouts, 7-day
   highs and lows, graph axes). Sentence case throughout, no ALL CAPS.
 - **The current conditions** are the one instrument face on the page. Isobar lines behind the temperature are
-  spaced by the 3-hour pressure change (wide when steady, tight when it changes fast), and one carries the current
-  pressure, as on a pressure map. The readouts below are divided by fine rules. Other sections sit directly on the
+  spaced by the 3-hour pressure change (wide when steady, tight when it changes fast), as on a pressure map. The
+  readouts below are divided by fine rules. Other sections sit directly on the
   page under their headings.
 
 Under the condition tiles, a source line says where "now" comes from ("Station KBJC · 12 min ago", "Model

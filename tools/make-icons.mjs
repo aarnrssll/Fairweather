@@ -1,5 +1,5 @@
 // Renders the Fairweather app icon ("Rising graph") to every size the app needs, in the app's
-// "Weather instrument" colors: the Sounding panel color with isobar lines, a chart-magenta rising line and the sun.
+// "Weather instrument" colors: the Sounding panel color with isobar lines, a chart-blue rising line and the sun.
 // Usage: node tools/make-icons.mjs icons   (needs Playwright + Chromium)
 import { createRequire } from 'node:module';
 const require = createRequire(import.meta.url);
@@ -10,7 +10,7 @@ const rays = (cx, cy, r1, r2, n, w, color) => Array.from({ length: n }, (_, i) =
   return `<line x1="${(cx + Math.cos(a) * r1).toFixed(1)}" y1="${(cy + Math.sin(a) * r1).toFixed(1)}" x2="${(cx + Math.cos(a) * r2).toFixed(1)}" y2="${(cy + Math.sin(a) * r2).toFixed(1)}" stroke="${color}" stroke-width="${w}" stroke-linecap="round"/>`;
 }).join('');
 const LINE = [[40, 392], [140, 336], [222, 358], [318, 270], [398, 296], [472, 228]];
-const C = { panel: '#e2ecf2', contour: '#c3d3de', magenta: '#a1287f', sun: '#f5b200' };
+const C = { panel: '#e2ecf2', contour: '#c3d3de', line: '#1f5fae', sun: '#f5b200' };
 // Isobars, full-bleed like the background (the same curve shape as behind the temperature in the app)
 const isobars = () => Array.from({ length: 9 }, (_, k) => {
   const y = -10 + k * 64, a = 26 + (k % 3) * 10;
@@ -29,8 +29,8 @@ function art(scale = 1) {
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
     <rect width="512" height="512" fill="${C.panel}"/>${isobars()}
     ${rays(sx, sy, 92 * scale, 120 * scale, 10, 14 * scale, C.sun)}<circle cx="${sx}" cy="${sy}" r="${70 * scale}" fill="${C.sun}"/>
-    <path d="${area}" fill="${C.magenta}" fill-opacity="0.10"/>
-    <polyline points="${pts.map((p) => p.map((v) => v.toFixed(1)).join(',')).join(' ')}" fill="none" stroke="${C.magenta}" stroke-width="${26 * scale}" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="${area}" fill="${C.line}" fill-opacity="0.10"/>
+    <polyline points="${pts.map((p) => p.map((v) => v.toFixed(1)).join(',')).join(' ')}" fill="none" stroke="${C.line}" stroke-width="${26 * scale}" stroke-linecap="round" stroke-linejoin="round"/>
   </svg>`;
 }
 const b = await chromium.launch();
