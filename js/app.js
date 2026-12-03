@@ -269,7 +269,7 @@ function render() {
         <h2 id="graph-h">Forecast graph</h2>
         <button class="icon-btn graph-expand" type="button"></button>
       </div>
-      <p class="graph-tip" id="graph-tip"${settings.graphHintSeen() ? ' hidden' : ''}>Tap the graph to see any hour, or swipe it for more days.</p>
+      <p class="graph-tip" id="graph-tip"${settings.graphHintSeen() ? ' hidden' : ''}>Tap the graph to pick an hour, open Details for its values, or swipe for more days.</p>
       <div id="graph"></div>
     </section>`,
     daily: () => `<section class="section" data-section="daily" aria-labelledby="daily-h">
@@ -289,10 +289,17 @@ function render() {
     const tip = main.querySelector('#graph-tip');
     if (!tip.hidden) {
       const graphEl = main.querySelector('#graph');
-      const seen = () => { tip.hidden = true; settings.setGraphHintSeen(); };
       // A swipe starts with a pointerdown too; wheel covers trackpads. (Not 'scroll': the app scrolls the graph itself.)
-      graphEl.addEventListener('pointerdown', seen, { once: true });
-      graphEl.addEventListener('wheel', seen, { once: true, passive: true });
+      // Only on the plot: hiding the hint moves the page, and that must not happen under a tap on the Details row.
+      const seen = (e) => {
+        if (!e.target.closest('.mg-scroll')) return;
+        tip.hidden = true;
+        settings.setGraphHintSeen();
+        graphEl.removeEventListener('pointerdown', seen);
+        graphEl.removeEventListener('wheel', seen);
+      };
+      graphEl.addEventListener('pointerdown', seen);
+      graphEl.addEventListener('wheel', seen, { passive: true });
     }
     setGraphFull(state.graphFull, { redraw: false });
     drawGraph();
@@ -324,11 +331,18 @@ function drawGraph() {
     days: state.layout.graphDays,
     extras: state.layout.graphExtras,
     fitHeight,
+    detailsOpen: settings.graphDetailsOpen(),
+    onDetails: (open) => {
+      settings.setGraphDetailsOpen(open);
+      const tip = document.getElementById('graph-tip');
+      if (tip && !tip.hidden) { tip.hidden = true; settings.setGraphHintSeen(); } // opening Details is what the hint pointed to
+      if (state.graphFull) drawGraph(); // full screen fits the graph under the row, so it refits
+    },
   });
   // Full screen: fill the space under the readout (measured after a first draw, since its height varies).
   const readoutH = () => el.querySelector('.mg-readout')?.offsetHeight ?? 0;
   if (state.graphFull) {
-    const guess = 66;
+    const guess = settings.graphDetailsOpen() ? 90 : 48; // the readout's height; measured below and corrected if off
     state.graph = draw(el.clientHeight - guess);
     if (Math.abs(readoutH() - guess) > 2) state.graph = draw(el.clientHeight - readoutH());
   } else {

@@ -36,8 +36,10 @@ last forecast it loaded.
     steady (within 1 hPa, the same rule as the pressure tile). A change of 6 hPa (0.18 inHg) or more in 3 hours
     is labeled "fast"; fast falls often come before storms and wind
 
-  Tap the graph to read every value for that hour (at "Now" it shows the same values as the tiles); scroll sideways
-  to see the whole week. A one-time hint says so, and the right edge fades while there's more to scroll to. The
+  Tap the graph to pick an hour, then open **Details** (the row above the graph, with a chevron) to read every value
+  for that hour (at "Now" it shows the same values as the tiles). Details are closed until you open them, and the app
+  remembers how you left them; "Reset layout to default" closes them. Scroll sideways to see the whole week. A
+  one-time hint says so, and the right edge fades while there's more to scroll to. The
   daily highs and lows on the graph are the same numbers as the 7-day list.
   **Full screen:** the button next to "Forecast graph" opens it full screen, with the panels fitted to the
   screen height. Turn the phone sideways for a wider view (about 3 days across); this needs Portrait

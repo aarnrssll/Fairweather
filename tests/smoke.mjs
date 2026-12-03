@@ -211,6 +211,10 @@ async function newPage(browser, { seed, geo, colorScheme = 'light', sw = false, 
 const shot = async (page, name) => { if (SHOTS) await page.screenshot({ path: path.join(SHOTS, `${name}.png`), fullPage: true }); };
 const text = (page, sel) => page.locator(sel).first().innerText();
 const loaded = (page) => page.waitForSelector('.now-temp', { timeout: 10000 });
+/** Open the graph's details (the hour's values) if they're closed; the choice is remembered, so it stays open. */
+const openDetails = async (page) => {
+  await page.evaluate(() => { const b = document.querySelector('#graph .ro-toggle'); if (b.getAttribute('aria-expanded') !== 'true') b.click(); });
+};
 /**
  * Wait until the status line contains `part`. The app briefly shows "Updating…" while it tries to
  * refresh, so reading the status right after a reload or a switch can catch that instead.
@@ -304,6 +308,7 @@ async function main() {
       const box = await page.locator('.mg-plot').boundingBox();
       await page.mouse.click(box.x + exp.xOff, box.y + 120);
       await page.waitForTimeout(100);
+      await openDetails(page);
       const ro = await text(page, '.mg-readout');
       const expTemp = `${Math.round(exp.tempC * 9 / 5 + 32)}°`;
       const expP = `${(exp.pressure * 0.0295299830714).toFixed(2)} inHg`;
@@ -406,6 +411,7 @@ async function main() {
       check((await text(page, '[data-tile="wind"]')).includes('kn'), 'wind can be shown in knots');
       await page.click('[data-preset="metric"]');
       check((await text(page, '.graph-card')).includes('Pressure (hPa)') && (await text(page, '.graph-card')).includes('Wind (km/h)'), 'Metric preset switches every unit');
+      await openDetails(page);
       check((await text(page, '.mg-readout')).includes('hPa'), 'graph readout follows units');
       check(await page.evaluate(() => document.querySelector('.radar') === window.__radarNode), 'radar map is kept (not reloaded) when switching units');
       check(await page.locator('[data-preset="metric"][aria-pressed="true"]').count() === 1, 'Metric preset shows as selected');
@@ -564,6 +570,7 @@ async function main() {
         check(r.n >= 3 && r.n <= 5 && r.gap >= 14, `${k}: the Pressure change scale has at most 5 well-spaced labels (${r.labels}; ${r.gap.toFixed(0)} px apart)`);
       }
       await page.click('#graphs-list label:has(input[data-id="ptrend"])');
+      await openDetails(page);
       check(!(await page.locator('#graph .mg-readout').innerText()).includes('Pressure 3 h'), 'its readout entry goes away when the graph is off');
       await shot(page, 'settings');
       await page.click('#settings-done');
@@ -1080,6 +1087,7 @@ async function main() {
       check(us.titles.some((t) => t.startsWith('Snow depth (in)')) && us.titles.some((t) => t.startsWith('Freezing level (ft)') && t.includes(`This place ${us.elev}`)) && us.elevLine === 1,
         `Snow depth and Freezing level graphs, with a dashed line at this place's elevation (${us.elev})`);
       check(us.newSnow.length > 0 && us.newSnow.length <= us.snowDays && us.newSnow.every((t) => /^\+\d+(\.\d)? in$/.test(t)), `each snowy day shows its new snow (${us.newSnow.join(', ')})`);
+      await openDetails(page);
       const ro = await page.evaluate(() => { window.__wx.state.graph.select(30); return document.querySelector('#graph .mg-readout').innerText.replace(/\s+/g, ' '); });
       check(ro.includes('Snow depth') && ro.includes('Freezing level'), 'tapping the graph reads snow depth and freezing level');
       await shot(page, 'snow');
@@ -1723,6 +1731,105 @@ async function main() {
     }
 
     // Full-screen graph, following the phone's rotation
+    console.log('Collapsible graph details');
+    {
+      const { page, errors, context } = await newPage(browser, { seed: { 'wx.last': { type: 'place', place: GEORGETOWN } } });
+      await page.goto(BASE);
+      await loaded(page);
+      const row = () => page.evaluate(() => {
+        const b = document.querySelector('#graph .ro-toggle');
+        const grid = document.querySelector('#graph .ro-grid');
+        return {
+          expanded: b?.getAttribute('aria-expanded'), controls: b?.getAttribute('aria-controls') === grid?.id,
+          gridShown: !!grid && grid.offsetParent !== null && grid.textContent.trim().length > 0,
+          time: document.querySelector('#graph .ro-time')?.textContent.trim(),
+          chevron: !!b?.querySelector('.ro-chev svg'), chevTurn: b ? getComputedStyle(b.querySelector('.ro-chev')).transform : null,
+          saved: localStorage.getItem('wx.graphDetails'), roH: document.querySelector('#graph .mg-readout').offsetHeight,
+          height: b?.offsetHeight,
+        };
+      });
+      const c0 = await row();
+      check(c0.expanded === 'false' && !c0.gridShown && c0.chevron && c0.controls && c0.saved === null, 'the graph details are closed by default, with a chevron');
+      check(c0.time === 'Now' && c0.height >= 44, `the closed row still names the hour and is a full-size tap target (${c0.time}, ${c0.height} px)`);
+      await page.evaluate(() => window.__wx.state.graph.select(30));
+      const c1 = await row();
+      check(c1.time !== 'Now' && !c1.gridShown, `picking an hour on the graph changes the row's hour while closed (${c1.time})`);
+      await shot(page, 'graph-details-closed');
+      await page.click('#graph .ro-toggle');
+      await page.waitForTimeout(300);
+      const o0 = await row();
+      check(o0.expanded === 'true' && o0.gridShown && o0.chevTurn !== 'none' && o0.saved === 'true', 'tapping the row opens the values and turns the chevron');
+      const vals = await text(page, '#graph .ro-grid');
+      check(/Temp/.test(vals) && /°/.test(vals) && /inHg/.test(vals) && o0.roH > c1.roH, `the values for that hour show above the graph (${vals.replace(/\s+/g, ' ').slice(0, 60)}…)`);
+      await shot(page, 'graph-details-open');
+      // It stays open through a redraw (units) and a reload
+      await page.click('#settings-btn');
+      await page.click('[data-preset="metric"]');
+      await page.click('#settings-done');
+      const o1 = await row();
+      check(o1.expanded === 'true' && (await text(page, '#graph .ro-grid')).includes('hPa'), 'it stays open when the graph is redrawn (units changed)');
+      await page.reload();
+      await loaded(page);
+      check((await row()).expanded === 'true', 'it is still open after reopening the app');
+      // Keyboard: Enter on the focused row closes it
+      await page.focus('#graph .ro-toggle');
+      await page.keyboard.press('Enter');
+      const k0 = await row();
+      check(k0.expanded === 'false' && !k0.gridShown && k0.saved === null, 'Enter on the row closes it, and that is remembered');
+      await page.reload();
+      await loaded(page);
+      check((await row()).expanded === 'false', 'it is still closed after reopening the app');
+      // Reset layout to default closes it again
+      await page.click('#graph .ro-toggle');
+      check((await row()).saved === 'true', 'open again');
+      await page.click('#settings-btn');
+      await page.click('#settings-reset');
+      await page.click('#settings-done');
+      const r0 = await row();
+      check(r0.expanded === 'false' && r0.saved === null, '“Reset layout to default” closes it');
+      check(errors.length === 0, `no page errors${errors.length ? `: ${errors.join(' | ')}` : ''}`);
+      await context.close();
+    }
+    {
+      // A saved "open" is respected; anything that isn't exactly true counts as closed
+      for (const [value, want] of [[true, 'true'], ['yes', 'false'], [1, 'false']]) {
+        const { page, context } = await newPage(browser, { seed: { 'wx.last': { type: 'place', place: GEORGETOWN }, 'wx.graphDetails': value } });
+        await page.goto(BASE);
+        await loaded(page);
+        const e = await page.getAttribute('#graph .ro-toggle', 'aria-expanded');
+        check(e === want, `a saved ${JSON.stringify(value)} opens it: ${want === 'true'} (${e})`);
+        await context.close();
+      }
+    }
+    {
+      // Full screen: the closed row leaves the graph more room, and opening or closing refits it
+      const { page, errors, context } = await newPage(browser, { seed: { 'wx.last': { type: 'place', place: GEORGETOWN }, 'wx.graphHintSeen': true } });
+      await page.goto(BASE);
+      await loaded(page);
+      await page.click('.graph-expand');
+      const fs = () => page.evaluate(() => {
+        const el = document.getElementById('graph');
+        return {
+          full: document.body.classList.contains('graph-full'), fit: window.__wx.state.graph.fit,
+          fills: Math.abs(el.scrollHeight - el.clientHeight) <= 2, roH: document.querySelector('#graph .mg-readout').offsetHeight,
+          open: document.querySelector('#graph .ro-toggle').getAttribute('aria-expanded'),
+        };
+      });
+      const closedFs = await fs();
+      await page.click('#graph .ro-toggle');
+      await page.waitForTimeout(150);
+      const openFs = await fs();
+      check(closedFs.full && openFs.full && closedFs.open === 'false' && openFs.open === 'true', 'opening the details in full screen keeps it full screen');
+      check(closedFs.fills && openFs.fills, `the graph fills the screen with the details closed (×${closedFs.fit.toFixed(2)}) and open (×${openFs.fit.toFixed(2)})`);
+      check(openFs.roH > closedFs.roH && closedFs.fit >= openFs.fit, `closed, the row takes less room (${closedFs.roH} → ${openFs.roH} px) and the graph is at least as tall`);
+      await page.click('#graph .ro-toggle');
+      await page.waitForTimeout(150);
+      const again = await fs();
+      check(again.open === 'false' && Math.abs(again.fit - closedFs.fit) < 0.01, 'closing it again refits the graph');
+      check(errors.length === 0, `no page errors${errors.length ? `: ${errors.join(' | ')}` : ''}`);
+      await context.close();
+    }
+
     console.log('Full-screen graph');
     {
       const { page, errors, context } = await newPage(browser, { seed: { 'wx.last': { type: 'place', place: GEORGETOWN }, 'wx.favorites': [GEORGETOWN, LONDON] } });

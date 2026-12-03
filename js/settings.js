@@ -9,10 +9,10 @@
 // to MIGRATIONS under the new number. Steps run once, in order, the next time the app starts.
 // A fresh install has nothing to upgrade and is simply stamped with the current version.
 
-import { read, write } from './storage.js';
+import { read, write, remove } from './storage.js';
 import { UNIT_PRESETS } from './format.js';
 
-const K = { version: 'wx.settingsVersion', units: 'wx.units', theme: 'wx.theme', layout: 'wx.layout', graphHint: 'wx.graphHintSeen' };
+const K = { version: 'wx.settingsVersion', units: 'wx.units', theme: 'wx.theme', layout: 'wx.layout', graphHint: 'wx.graphHintSeen', graphDetails: 'wx.graphDetails' };
 
 export const SETTINGS_VERSION = 4;
 
@@ -64,6 +64,10 @@ export function runMigrations() {
 // ---- One-time hint on the forecast graph ----
 export function graphHintSeen() { return read(K.graphHint, false) === true; }
 export function setGraphHintSeen() { write(K.graphHint, true); }
+
+// ---- The graph's details (the hour's values) open or closed: closed unless it was left open ----
+export function graphDetailsOpen() { return read(K.graphDetails, false) === true; }
+export function setGraphDetailsOpen(open) { if (open) write(K.graphDetails, true); else remove(K.graphDetails); }
 
 // ---- Appearance: 'auto' | 'light' | 'dark' ----
 export function getTheme() { return read(K.theme, 'auto'); }
