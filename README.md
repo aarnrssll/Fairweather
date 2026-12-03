@@ -103,6 +103,25 @@ The map uses [Leaflet](https://leafletjs.com/) 1.9.4, included in `vendor/leafle
 [Barlow and Barlow Condensed](https://github.com/jpt/barlow) by Jeremy Tribby, included in `vendor/fonts` (SIL Open
 Font License 1.1, see `vendor/fonts/OFL-*.txt`).
 
+## License and credits
+Fairweather's own code is released under the [MIT License](LICENSE), © 2026 Aaron Russell. Files in `vendor/` keep
+their own licenses: Leaflet (BSD-2-Clause) and the Barlow fonts (SIL Open Font License 1.1).
+
+Weather, radar and map data come from outside services, each under its own terms:
+- Weather data by [Open-Meteo.com](https://open-meteo.com/), licensed
+  [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Open-Meteo's free service is for non-commercial use;
+  anyone running this code commercially needs their own arrangement with them.
+- US observations, forecast text, alerts and radar: [National Weather Service](https://www.weather.gov/) and NOAA
+  (US government data).
+- Radar outside the lower 48: [RainViewer](https://www.rainviewer.com/api.html) (free for personal use, with credit).
+- Map: © [OpenStreetMap](https://www.openstreetmap.org/copyright) contributors, drawn with
+  [Leaflet](https://leafletjs.com/) by Volodymyr Agafonkin and contributors.
+- Place names outside the US: [BigDataCloud](https://www.bigdatacloud.com/).
+- Type: [Barlow](https://github.com/jpt/barlow) by Jeremy Tribby and contributors.
+
+The same credits are in the app under Settings › About. The tests use [Playwright](https://playwright.dev/)
+(Apache-2.0), which is not part of the app.
+
 ## Design
 "Weather instrument": the look borrows from barometers, aviation and marine charts and pressure maps.
 - **Colors:** chart paper and ink, with aeronautical-chart blue as the one accent (links, buttons, selection,

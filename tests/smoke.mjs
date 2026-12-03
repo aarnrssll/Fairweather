@@ -338,6 +338,7 @@ async function main() {
       });
       check(flip.north === '1' && flip.south === '0', 'the lit side flips for the southern hemisphere');
       check(ab.includes('Open-Meteo.com') && ab.includes('CC BY 4.0') && ab.includes('National Weather Service') && ab.includes('RainViewer') && ab.includes('OpenStreetMap'), 'About credits all data sources');
+      check(ab.includes('Aaron Russell') && ab.includes('MIT License') && ab.includes('Barlow') && (await page.locator('#about-license a').getAttribute('href')).endsWith('/blob/main/LICENSE'), 'About names the license and the font credit');
       check(/Fairweather\s+App version \S+/.test(ab) && !ab.includes('Forecasts from the National Weather Service'), 'About shows the app name and version, without the old data sources line');
       check(!(await text(page, '.foot')).includes('App version') && !(await text(page, '.foot')).includes('Weather data by'), 'version and credits are no longer in the footer');
       const support = await page.evaluate(() => {
