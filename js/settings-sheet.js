@@ -60,6 +60,7 @@ export function createSettingsSheet({ getTheme, setTheme, getUnits, setUnits, ge
       <li class="about-item">
         <span class="row-title">Fairweather</span>
         <span class="row-sub" id="about-version">App version ${escapeHtml(a.build)}</span>
+        <span class="row-sub" id="about-license">© 2026 Aaron Russell · ${link('https://github.com/aarnrssll/Fairweather/blob/main/LICENSE', 'MIT License')}</span>
       </li>
       ${a.source ? `<li class="about-item" id="about-current">
         <span class="row-title">Current conditions · ${escapeHtml(a.place)}</span>
@@ -75,6 +76,7 @@ export function createSettingsSheet({ getTheme, setTheme, getUnits, setUnits, ge
           <li>Radar: ${link('https://www.weather.gov/', 'NOAA/NWS')} in the lower 48 states, ${link('https://www.rainviewer.com/', 'RainViewer')} elsewhere</li>
           <li>Map: © ${link('https://www.openstreetmap.org/copyright', 'OpenStreetMap')} contributors, drawn with ${link('https://leafletjs.com/', 'Leaflet')}</li>
           <li>Place names outside the US: ${link('https://www.bigdatacloud.com/', 'BigDataCloud')}</li>
+          <li>Type: ${link('https://github.com/jpt/barlow', 'Barlow')} by Jeremy Tribby (${link('https://openfontlicense.org/', 'SIL Open Font License')})</li>
         </ul>
       </li>`;
     aboutList.querySelector('#about-clear-log')?.addEventListener('click', () => { clearLog(); renderAbout(); });
