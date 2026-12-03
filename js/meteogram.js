@@ -7,7 +7,7 @@ import {
   fmtHour, fmtWeekday, fmtMonthDay, localHour, compass, codeKind, escapeHtml,
   fmtTemp, fmtWind, fmtPrecip, fmtPressure, fmtSnow, uvCategory,
 } from './format.js';
-import { weatherIconGroup } from './icons.js';
+import { weatherIconGroup, ICON } from './icons.js';
 import { deltaFor, spreadVar, TEMP, PRESSURE, GUSTS } from './ensemble.js';
 import { moonFor } from './moon.js';
 
@@ -134,9 +134,11 @@ export const GRAPH_PANELS = ['temp', 'precip', 'wind', 'pressure'];
  * `days` — how many days to show, starting at midnight today;
  * `extras` — { feels: dashed feels-like line on Temperature, pop: chance-of-precipitation row on Precipitation };
  * `fitHeight` — full screen: stretch or shrink the plot areas so the graph fills this many pixels (titles, icon
- *   rows and gaps keep their size). Limited to FIT_MIN–FIT_MAX of the normal size; beyond that it scrolls.
+ *   rows and gaps keep their size). Limited to FIT_MIN–FIT_MAX of the normal size; beyond that it scrolls;
+ * `detailsOpen` / `onDetails(open)` — whether the selected hour's values show under the hour row, and a callback
+ *   for when that row is tapped.
  */
-export function renderMeteogram(root, model, units, { now = Date.now(), panels: order = GRAPH_PANELS, days = 7, extras = {}, fitHeight = null } = {}) {
+export function renderMeteogram(root, model, units, { now = Date.now(), panels: order = GRAPH_PANELS, days = 7, extras = {}, fitHeight = null, detailsOpen = false, onDetails = null } = {}) {
   const id = `mg${++uid}`;
   const tz = model.timezone;
   const U = unitLabels(units);
@@ -628,7 +630,12 @@ export function renderMeteogram(root, model, units, { now = Date.now(), panels: 
   const titles = panels.map((p) => `<div class="mg-title${p.key === 'precip' || (p.key === 'temp' && tempKey) ? ' mg-title-2' : ''}" style="top:${p.titleTop}px;left:${axisW + 4}px">${titleHtml[p.key]}</div>`).join('');
 
   root.innerHTML = `
-    <div class="mg-readout" id="${id}-readout" aria-live="polite"></div>
+    <div class="mg-readout" id="${id}-readout" aria-live="polite">
+      <button class="ro-toggle" type="button" aria-expanded="${detailsOpen}" aria-controls="${id}-ro-grid">
+        <span class="ro-time"></span><span class="ro-label">Details</span><span class="ro-chev" aria-hidden="true">${ICON.chevronDown}</span>
+      </button>
+      <div class="ro-grid" id="${id}-ro-grid"${detailsOpen ? '' : ' hidden'}></div>
+    </div>
     <div class="mg" style="height:${totalH}px">
       <svg class="mg-axis" width="${axisW}" height="${totalH}" aria-hidden="true">${a}</svg>
       <div class="mg-scroll hscroll" id="${id}-scroll" tabindex="0" role="img"
@@ -711,10 +718,18 @@ export function renderMeteogram(root, model, units, { now = Date.now(), panels: 
       freeze: () => (H.freezeLevel?.[i] != null ? item('Freezing level', fmtElevation(H.freezeLevel[i], units)) : ''),
       ptrend: () => (ptr[k] != null ? item('Pressure 3 h', `${fmtDelta(ptr[k])} ${U.pressure} · ${ptrLabel(ptrHpa[k])}`) : ''),
     };
-    readout.innerHTML = `
-      <div class="ro-time"><strong>${isNow ? 'Now' : `${fmtWeekday(t, tz)} ${fmtHour(t, tz)}`}</strong></div>
-      <div class="ro-grid">${panels.map((p) => groups[p.key]()).join('')}</div>`;
+    readout.querySelector('.ro-time').innerHTML = `<strong>${isNow ? 'Now' : `${fmtWeekday(t, tz)} ${fmtHour(t, tz)}`}</strong>`;
+    readout.querySelector('.ro-grid').innerHTML = panels.map((p) => groups[p.key]()).join('');
   }
+
+  // The hour's values open and close with the row above them.
+  const toggle = readout.querySelector('.ro-toggle');
+  toggle.addEventListener('click', () => {
+    const open = toggle.getAttribute('aria-expanded') !== 'true';
+    toggle.setAttribute('aria-expanded', String(open));
+    readout.querySelector('.ro-grid').hidden = !open;
+    onDetails?.(open);
+  });
 
   function kFromEvent(e) {
     const rect = plot.getBoundingClientRect();

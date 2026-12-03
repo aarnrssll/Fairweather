@@ -3,7 +3,7 @@
 
 import { UNIT_OPTIONS, UNIT_PRESETS, escapeHtml, fmtWeekday, fmtTime } from './format.js';
 import { summary as connectionSummary, clearLog } from './connection-log.js';
-import { SECTIONS, TILES, GRAPHS, GRAPH_DAYS_MIN, GRAPH_DAYS_MAX, GRAPH_EXTRAS, defaultLayout } from './settings.js';
+import { SECTIONS, TILES, GRAPHS, GRAPH_DAYS_MIN, GRAPH_DAYS_MAX, GRAPH_EXTRAS, defaultLayout, setGraphDetailsOpen } from './settings.js';
 import { ICON } from './icons.js';
 import { THEMES } from './themes.js';
 
@@ -239,6 +239,7 @@ export function createSettingsSheet({ getTheme, setTheme, getUnits, setUnits, ge
   });
 
   sheet.querySelector('#settings-reset').addEventListener('click', () => {
+    setGraphDetailsOpen(false); // before setLayout, which redraws the graph
     setLayout(defaultLayout());
     render();
   });
