@@ -8,7 +8,7 @@ import {
   fmtTemp, fmtWind, fmtPrecip, fmtPressure, fmtSnow, uvCategory,
 } from './format.js';
 import { weatherIconGroup } from './icons.js';
-import { deltaToUnit } from './ensemble.js';
+import { deltaFor, spreadVar, TEMP, PRESSURE, GUSTS } from './ensemble.js';
 import { moonFor } from './moon.js';
 
 const AXIS_MIN = 20; // the axis column is as wide as its widest label (measured), within these bounds
@@ -160,8 +160,10 @@ export function renderMeteogram(root, model, units, { now = Date.now(), panels: 
   const layered = !!H.cloudLow?.some((v) => v != null);
   // Plot heights (in px at normal size) are scaled by `fit`; everything else keeps its size.
   const PLOT_H = { temp: 118, precip: 66, wind: 80, pressure: 72, humidity: 64, uv: 60, ptrend: 64, snowdepth: 60, freeze: 64 };
+  // The Temperature title's legend (Feels like, Dew point, Range of model runs) goes on a second line when it has two or more entries.
+  const tempKey = (extras.feels ? 1 : 0) + (extras.dew ? 1 : 0) + (extras.band && spreadVar(model.spread, TEMP) ? 1 : 0) >= 2;
   const DEFS = {
-    temp: (yy, h) => ({ iconTop: yy, plotTop: yy + 26, bottom: yy + 26 + h }),
+    temp: (yy, h) => { const k = tempKey ? KEY_H : 0; return { iconTop: yy + k, plotTop: yy + k + 26, bottom: yy + k + 26 + h }; },
     precip: (yy, h) => {
       const strip = ((layered ? 3 : 1) + (extras.pop ? 1 : 0)) * 11; // optional "chance" row above the cloud rows
       const k = KEY_H; // the key sits on a second title line (it doesn't fit beside the title on a phone)
@@ -219,20 +221,36 @@ export function renderMeteogram(root, model, units, { now = Date.now(), panels: 
   const gust = idx.map((i) => convWind(H.gust[i], units));
   const press = idx.map((i) => convPressure(H.pressure[i], units));
   const feels = idx.map((i) => convTemp(H.feels[i], units));
+  const dew = idx.map((i) => convTemp(H.dew?.[i], units));
   const hum = idx.map((i) => H.humidity[i]);
   const uvv = idx.map((i) => H.uv[i]);
   const valid = (a) => a.filter((v) => v != null && !Number.isNaN(v));
 
-  // Confidence band ("Range of model runs"): the line plus and minus how far the ensemble's 10th and 90th
-  // percentiles lie from its median, in the hours the ensemble covers.
-  const spread = extras.band && pT ? model.spread : null;
-  const spreadAt = spread ? new Map(spread.time.map((t, j) => [t, j])) : null;
-  const bandLo = idx.map((i, k) => { const j = spreadAt?.get(H.time[i]); return j == null || temp[k] == null ? null : temp[k] + deltaToUnit(spread.lo[j], units); });
-  const bandHi = idx.map((i, k) => { const j = spreadAt?.get(H.time[i]); return j == null || temp[k] == null ? null : temp[k] + deltaToUnit(spread.hi[j], units); });
-  const hasBand = bandLo.some((v) => v != null);
+  // Confidence bands ("Range of model runs"): the line plus and minus how far the ensemble's 10th and 90th
+  // percentiles lie from its median, in the hours the ensemble covers. For temperature, pressure and gusts.
+  const spreadAt = model.spread ? new Map(model.spread.time.map((t, j) => [t, j])) : null;
+  const makeBand = (variable, line, floor = null) => {
+    const sv = spreadVar(model.spread, variable);
+    const lo = [];
+    const hi = [];
+    idx.forEach((i, k) => {
+      const j = sv ? spreadAt.get(H.time[i]) : undefined;
+      const a = j == null ? null : sv.lo[j];
+      const b = j == null ? null : sv.hi[j];
+      if (a == null || b == null || line[k] == null) { lo.push(null); hi.push(null); return; }
+      const l = line[k] + deltaFor(variable, a, units);
+      lo.push(floor == null ? l : Math.max(floor, l));
+      hi.push(line[k] + deltaFor(variable, b, units));
+    });
+    return { lo, hi, has: lo.some((v) => v != null) };
+  };
+  const bT = extras.band && pT ? makeBand(TEMP, temp) : null;
+  const bP = extras.bandPressure && pB ? makeBand(PRESSURE, press) : null;
+  const bG = extras.bandGusts && pW ? makeBand(GUSTS, gust, 0) : null; // a gust can't be below 0
+  const bandValues = (b) => (b?.has ? [...valid(b.lo), ...valid(b.hi)] : []);
 
   // Scales
-  const tv = [...valid(temp), ...(extras.feels ? valid(feels) : []), ...(hasBand ? [...valid(bandLo), ...valid(bandHi)] : [])];
+  const tv = [...valid(temp), ...(extras.feels ? valid(feels) : []), ...(extras.dew ? valid(dew) : []), ...bandValues(bT)];
   const tSpan = Math.max(...tv) - Math.min(...tv);
   const tD = niceDomain(Math.min(...tv) - tSpan * 0.08, Math.max(...tv) + tSpan * 0.15, 4, { minRange: units.temp === 'F' ? 20 : 10 });
   const yT = (v) => pT.bottom - ((v - tD.lo) / (tD.hi - tD.lo)) * (pT.bottom - pT.plotTop);
@@ -241,10 +259,10 @@ export function renderMeteogram(root, model, units, { now = Date.now(), panels: 
   const pD = niceDomain(0, Math.max(...pTotal), 3, { floorZero: true, minRange: units.precip === 'in' ? 0.1 : 2.5 });
   const yP = (v) => pP.bottom - (v / pD.hi) * (pP.bottom - pP.plotTop);
 
-  const wD = niceDomain(0, Math.max(...valid(gust), ...valid(wind), 1), 3, { floorZero: true, minRange: { mph: 20, kmh: 30, ms: 10, kn: 20 }[units.wind] || 20 });
+  const wD = niceDomain(0, Math.max(...valid(gust), ...valid(wind), ...bandValues(bG), 1), 3, { floorZero: true, minRange: { mph: 20, kmh: 30, ms: 10, kn: 20 }[units.wind] || 20 });
   const yW = (v) => pW.bottom - (v / wD.hi) * (pW.bottom - pW.plotTop);
 
-  const bv = valid(press).length ? valid(press) : [units.pressure === 'inHg' ? 29.9 : 1013];
+  const bv = valid(press).length ? [...valid(press), ...bandValues(bP)] : [units.pressure === 'inHg' ? 29.9 : 1013];
   // Fitted to the data with fine steps (0.1 inHg / 2 hPa where they fit, at most 5 steps), so changes show
   // instead of a flat line at the edge of a wide scale.
   const bD = (() => {
@@ -383,6 +401,21 @@ export function renderMeteogram(root, model, units, { now = Date.now(), panels: 
     }
   }
 
+  // A band is one shape per run of consecutive hours: along the top edge, then back along the bottom edge.
+  const bandShapes = (b, yf) => {
+    let out = '';
+    for (let k = 0; k < N; k++) {
+      if (b.hi[k] == null) continue;
+      let e = k;
+      while (e + 1 < N && b.hi[e + 1] != null) e++;
+      const top = [], bottom = [];
+      for (let m = k; m <= e; m++) { top.push(`${f1(xs[m])} ${f1(yf(b.hi[m]))}`); bottom.push(`${f1(xs[m])} ${f1(yf(b.lo[m]))}`); }
+      out += `<path class="mg-band" d="M${top.join('L')}L${bottom.reverse().join('L')}Z"/>`;
+      k = e;
+    }
+    return out;
+  };
+
   if (pT) {
     // ---- Temperature ----
     const tLine = linePath(xs, temp.map((v) => (v == null ? null : yT(v))));
@@ -398,22 +431,15 @@ export function renderMeteogram(root, model, units, { now = Date.now(), panels: 
       const firstX = xs[0], lastX = xs[xs.length - 1];
       g += `<path class="mg-temp-fill" d="${tLine}L${f1(lastX)} ${pT.bottom}L${f1(firstX)} ${pT.bottom}Z" fill="url(#${gradId})"/>`;
     }
-    if (hasBand) {
-      // One shape per run of consecutive hours: along the top edge, then back along the bottom edge.
-      for (let k = 0; k < N; k++) {
-        if (bandHi[k] == null) continue;
-        let e = k;
-        while (e + 1 < N && bandHi[e + 1] != null) e++;
-        const top = [], bottom = [];
-        for (let m = k; m <= e; m++) { top.push(`${f1(xs[m])} ${f1(yT(bandHi[m]))}`); bottom.push(`${f1(xs[m])} ${f1(yT(bandLo[m]))}`); }
-        g += `<path class="mg-band" d="M${top.join('L')}L${bottom.reverse().join('L')}Z"/>`;
-        k = e;
-      }
-    }
+    if (bT?.has) g += bandShapes(bT, yT);
     if (tLine) g += `<path class="mg-line mg-temp-line" d="${tLine}"/>`;
     if (extras.feels) {
       const fLine = linePath(xs, feels.map((v) => (v == null ? null : yT(v))));
       if (fLine) g += `<path class="mg-line mg-feels" d="${fLine}"/>`;
+    }
+    if (extras.dew) {
+      const dLine = linePath(xs, dew.map((v) => (v == null ? null : yT(v))));
+      if (dLine) g += `<path class="mg-line mg-dew" d="${dLine}"/>`;
     }
     // Daily high / low labels
     for (const d of dayStarts) {
@@ -482,6 +508,7 @@ export function renderMeteogram(root, model, units, { now = Date.now(), panels: 
 
   if (pW) {
     // ---- Wind ----
+    if (bG?.has) g += bandShapes(bG, yW);
     g += `<path class="mg-line mg-gust" d="${linePath(xs, gust.map((v) => (v == null ? null : yW(v))))}"/>`;
     g += `<path class="mg-line mg-wind" d="${linePath(xs, wind.map((v) => (v == null ? null : yW(v))))}"/>`;
     const arrowEvery = pxh * 3 >= 18 ? 3 : 6;
@@ -496,6 +523,7 @@ export function renderMeteogram(root, model, units, { now = Date.now(), panels: 
 
   if (pB) {
     // ---- Pressure ----
+    if (bP?.has) g += bandShapes(bP, yB);
     g += `<path class="mg-line mg-press" d="${linePath(xs, press.map((v) => (v == null ? null : yB(v))))}"/>`;
   }
 
@@ -571,7 +599,7 @@ export function renderMeteogram(root, model, units, { now = Date.now(), panels: 
     ${panels.map((p) => `<line class="mg-cross" x1="0" x2="0" y1="${bandTop(p)}" y2="${p.bottom}"/>`).join('')}
     <circle class="mg-dot mg-dot-temp" r="4.5"/><circle class="mg-dot mg-dot-wind" r="4.5"/>
     <circle class="mg-dot mg-dot-gust" r="4.5"/><circle class="mg-dot mg-dot-press" r="4.5"/>
-    <circle class="mg-dot mg-dot-feels" r="4.5"/><circle class="mg-dot mg-dot-hum" r="4.5"/><circle class="mg-dot mg-dot-uv" r="4.5"/>
+    <circle class="mg-dot mg-dot-feels" r="4.5"/><circle class="mg-dot mg-dot-dew" r="4.5"/><circle class="mg-dot mg-dot-hum" r="4.5"/><circle class="mg-dot mg-dot-uv" r="4.5"/>
     <circle class="mg-dot mg-dot-snowd" r="4.5"/><circle class="mg-dot mg-dot-frz" r="4.5"/>
   </g>`;
 
@@ -580,11 +608,16 @@ export function renderMeteogram(root, model, units, { now = Date.now(), panels: 
 
   // ---- Titles with legends (HTML, fixed over the scroll area) ----
   const sw = (cls) => `<span class="mg-sw ${cls}" aria-hidden="true"></span>`;
+  const tempLegend = [
+    extras.feels ? `${sw('sw-line sw-temp')}Temp ${sw('sw-line sw-feels')}Feels like` : '',
+    extras.dew ? `${sw('sw-line sw-dew')}Dew point` : '',
+    bT?.has ? `${sw('sw-band')}Range of model runs` : '',
+  ].filter(Boolean).join(' ');
   const titleHtml = {
-    temp: `Temperature (${U.temp})${extras.feels || hasBand ? ` <span class="mg-leg">${extras.feels ? `${sw('sw-line sw-temp')}Temp ${sw('sw-line sw-feels')}Feels like` : ''}${hasBand ? `${extras.feels ? ' ' : ''}${sw('sw-band')}Range of model runs` : ''}</span>` : ''}`,
+    temp: `Temperature (${U.temp})${tempLegend ? (tempKey ? `<span class="mg-key">${tempLegend}</span>` : ` <span class="mg-leg">${tempLegend}</span>`) : ''}`,
     precip: `Precip (${U.precip}/h)<span class="mg-key">${sw('sw-rain')}Rain ${sw('sw-showers')}Showers ${sw('sw-snow')}Snow <span class="mg-star-key" aria-hidden="true">★</span><span class="sr-only">(a star marks hours with snow)</span> ${sw('sw-cloud')}Cloud cover</span>`,
-    wind: `Wind (${U.wind}) <span class="mg-leg">${sw('sw-line sw-wind')}Speed ${sw('sw-line sw-gust')}Gusts</span>`,
-    pressure: `Pressure (${U.pressure})`,
+    wind: `Wind (${U.wind}) <span class="mg-leg">${sw('sw-line sw-wind')}Speed ${sw('sw-line sw-gust')}Gusts${bG?.has ? ` ${sw('sw-band')}Gust range` : ''}</span>`,
+    pressure: `Pressure (${U.pressure})${bP?.has ? ` <span class="mg-leg">${sw('sw-band')}Range of model runs</span>` : ''}`,
     humidity: 'Humidity (%)',
     uv: 'UV index <span class="mg-leg">Bands: Low 0–2 up to Extreme 11+</span>',
     ptrend: `Pressure change, 3 h (${U.pressure}) <span class="mg-leg">${sw('sw-rise')}Rising ${sw('sw-fall')}Falling</span>`,
@@ -592,7 +625,7 @@ export function renderMeteogram(root, model, units, { now = Date.now(), panels: 
     freeze: `Freezing level (${U.elevation})${elev != null ? ` <span class="mg-leg">${sw('sw-line sw-elev')}This place ${fmtElevation(model.elevation, units)}</span>` : ''}`,
   };
   // In display order, so screen readers read them top to bottom.
-  const titles = panels.map((p) => `<div class="mg-title${p.key === 'precip' ? ' mg-title-2' : ''}" style="top:${p.titleTop}px;left:${axisW + 4}px">${titleHtml[p.key]}</div>`).join('');
+  const titles = panels.map((p) => `<div class="mg-title${p.key === 'precip' || (p.key === 'temp' && tempKey) ? ' mg-title-2' : ''}" style="top:${p.titleTop}px;left:${axisW + 4}px">${titleHtml[p.key]}</div>`).join('');
 
   root.innerHTML = `
     <div class="mg-readout" id="${id}-readout" aria-live="polite"></div>
@@ -645,6 +678,7 @@ export function renderMeteogram(root, model, units, { now = Date.now(), panels: 
     setDot('.mg-dot-gust', k, pW ? convWind(v.gust, units) : null, yW);
     setDot('.mg-dot-press', k, pB ? convPressure(v.pressure, units) : null, yB);
     setDot('.mg-dot-feels', k, pT && extras.feels ? convTemp(v.feels, units) : null, yT);
+    setDot('.mg-dot-dew', k, pT && extras.dew ? dew[k] : null, yT);
     setDot('.mg-dot-hum', k, pH ? v.humidity : null, yH);
     setDot('.mg-dot-uv', k, pU ? uvv[k] : null, yU);
     setDot('.mg-dot-snowd', k, pS ? snowD[k] : null, yS);
@@ -656,17 +690,22 @@ export function renderMeteogram(root, model, units, { now = Date.now(), panels: 
     const isNow = k === nowK;
     // Only values for graphs that are switched on, in the same order as the graphs.
     const item = (label, value) => `<span><em>${label}</em>${value}</span>`;
+    const dewInTemp = extras.dew && !!pT; // the dew point is read under Temp when it's drawn there, else under Humidity
+    const pressureText = (x) => (units.pressure === 'inHg' ? x.toFixed(2) : String(Math.round(x)));
     const groups = {
       temp: () => item('Temp', fmtTemp(v.temp, units))
         + (extras.feels && v.feels != null ? item('Feels like', fmtTemp(v.feels, units)) : '')
-        + (bandLo[k] != null ? item('Range', `${Math.round(bandLo[k])}–${Math.round(bandHi[k])}°`) : ''),
+        + (dewInTemp && H.dew?.[i] != null ? item('Dew point', fmtTemp(H.dew[i], units)) : '')
+        + (bT?.lo[k] != null ? item('Range', `${Math.round(bT.lo[k])}–${Math.round(bT.hi[k])}°`) : ''),
       precip: () => item('Precip', `${fmtPrecip(total, units)}${extras.pop && H.pop[i] != null ? ` · ${H.pop[i]}%` : ''}`)
         + (snowCm > 0 ? item('Snow', fmtSnow(snowCm, units)) : '')
         + item('Cloud', layered ? `L ${H.cloudLow[i] ?? '–'} · M ${H.cloudMid[i] ?? '–'} · H ${H.cloudHigh[i] ?? '–'}%` : `${H.cloudTotal?.[i] ?? '–'}%`),
-      wind: () => item('Wind', `${fmtWind(v.wind, units)} ${compass(v.dir)}`) + item('Gusts', fmtWind(v.gust, units)),
-      pressure: () => item('Pressure', fmtPressure(v.pressure, units)),
+      wind: () => item('Wind', `${fmtWind(v.wind, units)} ${compass(v.dir)}`) + item('Gusts', fmtWind(v.gust, units))
+        + (bG?.lo[k] != null ? item('Gust range', `${Math.round(bG.lo[k])}–${Math.round(bG.hi[k])} ${U.wind}`) : ''),
+      pressure: () => item('Pressure', fmtPressure(v.pressure, units))
+        + (bP?.lo[k] != null ? item('Range', `${pressureText(bP.lo[k])}–${pressureText(bP.hi[k])} ${U.pressure}`) : ''),
       humidity: () => (v.humidity != null ? item('Humidity', `${Math.round(v.humidity)}%`) : '')
-        + (H.dew[i] != null ? item('Dew point', fmtTemp(H.dew[i], units)) : ''),
+        + (!dewInTemp && H.dew[i] != null ? item('Dew point', fmtTemp(H.dew[i], units)) : ''),
       uv: () => (H.uv[i] != null ? item('UV', `${Math.round(H.uv[i])} · ${uvCategory(H.uv[i])}`) : ''),
       snowdepth: () => (H.snowDepth?.[i] != null ? item('Snow depth', fmtSnow(H.snowDepth[i], units)) : ''),
       freeze: () => (H.freezeLevel?.[i] != null ? item('Freezing level', fmtElevation(H.freezeLevel[i], units)) : ''),
@@ -727,9 +766,14 @@ export function renderMeteogram(root, model, units, { now = Date.now(), panels: 
     get pxPerHour() { return pxh; },
     hours: N,
     fit: L.fit, // plot-height scale (1 unless fitted to a full-screen height)
-    /** The confidence band at hour k, in display units: { lo, line, hi }; null when it isn't drawn there. */
-    bandAt: (k) => (bandLo[k] == null ? null : { lo: bandLo[k], line: temp[k], hi: bandHi[k] }),
-    hasBand,
+    /** The confidence band at hour k, in display units: { lo, line, hi }; null when it isn't drawn there. `which`: 'temp', 'pressure' or 'gusts'. */
+    bandAt: (k, which = 'temp') => {
+      const b = { temp: bT, pressure: bP, gusts: bG }[which];
+      const line = { temp, pressure: press, gusts: gust }[which];
+      return b && b.lo[k] != null ? { lo: b.lo[k], line: line[k], hi: b.hi[k] } : null;
+    },
+    hasBand: !!bT?.has,
+    bands: { temp: !!bT?.has, pressure: !!bP?.has, gusts: !!bG?.has },
     destroy() { root.innerHTML = ''; },
   };
 }

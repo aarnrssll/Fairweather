@@ -28,8 +28,8 @@ curl -sf --max-time 30 --retry 3 --retry-all-errors "${NWS[@]}" "$ST?limit=3" -o
 SID=$(python3 -c "import json;print(json.load(open('nws-stations.json'))['features'][0]['id'])")
 curl -sf --max-time 30 --retry 3 --retry-all-errors "${NWS[@]}" "$SID/observations/latest" -o nws-observation.json
 
-# Ensemble (GFS, 31 runs) for the confidence band, trimmed to the first 3 days
-curl -sf --max-time 30 --retry 3 --retry-all-errors "https://ensemble-api.open-meteo.com/v1/ensemble?latitude=39.7061&longitude=-105.6975&elevation=2597&hourly=temperature_2m&models=gfs025&timezone=auto&timeformat=unixtime&forecast_days=10" | python3 -c "
+# Ensemble (GFS, 31 runs) for the confidence bands (temperature, pressure, gusts), trimmed to the first 3 days
+curl -sf --max-time 30 --retry 3 --retry-all-errors "https://ensemble-api.open-meteo.com/v1/ensemble?latitude=39.7061&longitude=-105.6975&elevation=2597&hourly=temperature_2m,pressure_msl,wind_gusts_10m&models=gfs025&timezone=auto&timeformat=unixtime&forecast_days=10" | python3 -c "
 import json,sys
 d=json.load(sys.stdin); h=d['hourly']
 out={k:d[k] for k in ('latitude','longitude','elevation','utc_offset_seconds','timezone')}

@@ -6,7 +6,7 @@ import * as places from './places.js';
 import { getCachedWeather, setCachedWeather } from './cache.js';
 import { loadWeather, forNow } from './weather.js';
 import { renderMeteogram } from './meteogram.js';
-import { getSpread, SPREAD_MAX_AGE_MS } from './ensemble.js';
+import { getSpread, spreadHas, spreadVariablesNeeded, SPREAD_MAX_AGE_MS } from './ensemble.js';
 import { mountRadar, destroyRadar } from './radar.js';
 import { createSettingsSheet } from './settings-sheet.js';
 import { createLocationsSheet } from './locations-sheet.js';
@@ -108,25 +108,25 @@ function select(sel, { refresh = true } = {}) {
 }
 
 /**
- * The confidence band's data: how much the runs of a weather ensemble disagree, from Open-Meteo's ensemble
- * service (js/ensemble.js). Fetched only while "Range of model runs" is switched on and the Temperature graph
- * is showing, at most once every 6 hours per place, and only for the place on screen. A failure is ignored:
- * the band just isn't drawn. It's saved with the forecast, so it also works with no connection.
+ * The confidence bands' data: how much the runs of a weather ensemble disagree, from Open-Meteo's ensemble
+ * service (js/ensemble.js). Only for the ranges that are switched on (Temperature, Pressure, Wind gusts) while
+ * their graph is showing, all in ONE request (each variable costs about 3 requests), at most once every 6
+ * hours per place, and only for the place on screen. A failure is ignored: the band just isn't drawn. It's
+ * saved with the forecast, so it also works with no connection.
  */
 let spreadFor = null; // the place a spread request is in flight for
 async function ensureSpread() {
   const m = state.model;
   const sel = state.selection;
   if (!m || !sel || m.backup || navigator.onLine === false) return;
-  if (!state.layout.graphExtras?.band) return;
-  if (!state.layout.sections.some((s) => s.id === 'graph' && s.visible)) return;
-  if (!state.layout.graphs.some((g) => g.id === 'temp' && g.visible)) return;
-  if (m.spread && Date.now() - m.spread.fetchedAt < SPREAD_MAX_AGE_MS) return;
+  const need = spreadVariablesNeeded(state.layout);
+  if (!need.length) return;
+  if (m.spread && spreadHas(m.spread, need) && Date.now() - m.spread.fetchedAt < SPREAD_MAX_AGE_MS) return;
   const id = places.placeId(sel.place);
   if (spreadFor === id) return;
   spreadFor = id;
   try {
-    const spread = await getSpread(sel.place);
+    const spread = await getSpread(sel.place, need);
     const now = state.model;
     // Ignore the answer if you've gone to another place meanwhile.
     if (!now || !state.selection || places.placeId(state.selection.place) !== id) return;

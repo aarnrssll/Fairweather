@@ -98,12 +98,18 @@ async function routes(context, opt = {}) {
     const f = lat > 45 ? fx('om-forecast-uk.json') : omUS;
     const scale = lat > 45 ? 3 : 1; // London's runs spread three times as wide, so tests can tell the places apart
     const hourly = { time: f.hourly.time };
-    for (let m = 0; m <= 30; m++) {
-      const z = ((m - 15) / 15) * 1.6;
-      hourly[m === 0 ? 'temperature_2m' : `temperature_2m_member${String(m).padStart(2, '0')}`] = f.hourly.time.map((t, i) => {
-        const lead = Math.max(0, (t * 1000 - NOW) / 3600e3);
-        return Math.round((f.hourly.temperature_2m[i] + z * scale * (0.3 + 0.05 * lead)) * 10) / 10;
-      });
+    // How the runs spread, by variable, as a function of lead time in hours (temperature °C, pressure hPa, gusts km/h)
+    const spreadOf = { temperature_2m: (lead) => 0.3 + 0.05 * lead, pressure_msl: (lead) => 0.2 + 0.03 * lead, wind_gusts_10m: (lead) => 1 + 0.1 * lead };
+    for (const name of (u.searchParams.get('hourly') || '').split(',')) {
+      if (!spreadOf[name] || !f.hourly[name]) continue;
+      for (let m = 0; m <= 30; m++) {
+        const z = ((m - 15) / 15) * 1.6;
+        hourly[m === 0 ? name : `${name}_member${String(m).padStart(2, '0')}`] = f.hourly.time.map((t, i) => {
+          const lead = Math.max(0, (t * 1000 - NOW) / 3600e3);
+          const v = f.hourly[name][i] + z * scale * spreadOf[name](lead);
+          return Math.round((name === 'wind_gusts_10m' ? Math.max(0, v) : v) * 10) / 10;
+        });
+      }
     }
     return json(route, { latitude: lat, longitude: 0, elevation: 0, utc_offset_seconds: f.utc_offset_seconds, timezone: f.timezone, hourly });
   });
@@ -1306,11 +1312,11 @@ async function main() {
     // Forecast confidence band: "Range of model runs" on the Temperature graph
     console.log('Forecast confidence band');
     {
-      const layoutWith = (band) => ({
+      const layoutWith = (band, more = {}, shown = ['temp']) => ({
         sections: [{ id: 'daily', visible: true }, { id: 'graph', visible: true }, { id: 'radar', visible: false }],
         tiles: ['wind', 'humidity', 'pressure', 'aqi', 'uv', 'sun', 'snow'].map((id) => ({ id, visible: id !== 'snow' })),
-        graphs: ['temp', 'precip', 'wind', 'pressure', 'humidity', 'uv', 'ptrend', 'snowdepth', 'freeze'].map((id) => ({ id, visible: id === 'temp' })),
-        graphDays: 7, graphExtras: { feels: false, pop: false, band },
+        graphs: ['temp', 'precip', 'wind', 'pressure', 'humidity', 'uv', 'ptrend', 'snowdepth', 'freeze'].map((id) => ({ id, visible: shown.includes(id) })),
+        graphDays: 7, graphExtras: { feels: false, pop: false, band, ...more },
       });
       const waitFor = async (fn, ms = 8000) => { for (let t = 0; t < ms && !(await fn()); t += 100) await new Promise((r) => setTimeout(r, 100)); };
       const ensSeen = [];
@@ -1325,14 +1331,16 @@ async function main() {
         const E = await import('./js/ensemble.js');
         const mean = (a) => a.reduce((x, y) => x + y, 0) / a.length;
         const runs = (n, f) => ({ hourly: { time: [0, 3600], ...Object.fromEntries(Array.from({ length: n }, (_, i) => [i === 0 ? 'temperature_2m' : `temperature_2m_member${String(i).padStart(2, '0')}`, [f(i), f(i)]])) } });
-        const sp = E.spreadFromEnsemble(real, 123);
-        const width = sp.hi.map((h, i) => h - sp.lo[i]);
+        const T = 'temperature_2m';
+        const sp = E.spreadFromEnsemble(real, [T], 123);
+        const tv = sp.vars[T];
+        const width = tv.hi.map((h, i) => h - tv.lo[i]);
         const ten = E.spreadFromEnsemble(runs(10, (i) => i));
         return {
           n: sp.time.length, members: sp.members, model: sp.model, fetchedAt: sp.fetchedAt,
-          straddles: sp.lo.every((v, i) => v <= 0 && sp.hi[i] >= 0 && Math.abs(v) < 30 && sp.hi[i] < 30), early: mean(width.slice(0, 24)), later: mean(width.slice(48)),
+          straddles: tv.lo.every((v, i) => v <= 0 && tv.hi[i] >= 0 && Math.abs(v) < 30 && tv.hi[i] < 30), early: mean(width.slice(0, 24)), later: mean(width.slice(48)),
           pct: [E.percentile([1, 2, 3, 4, 5], 0.5), E.percentile([1, 2, 3, 4], 0.5), E.percentile([0, 10], 0.1)],
-          few: E.spreadFromEnsemble(runs(9, (i) => i)), ten: [ten.lo[0], ten.hi[0]],
+          few: E.spreadFromEnsemble(runs(9, (i) => i)), ten: [ten.vars[T].lo[0], ten.vars[T].hi[0]],
           unitF: E.deltaToUnit(5, { temp: 'F' }), unitC: E.deltaToUnit(5, { temp: 'C' }),
           bad: [E.spreadFromEnsemble(null), E.spreadFromEnsemble({ hourly: { time: [0] } })],
           url: E.spreadUrl({ lat: 39.7061, lon: -105.6975, elevation: 2597 }),
@@ -1433,12 +1441,13 @@ async function main() {
       // The NWS backup has no ensemble: nothing is requested or drawn
       {
         const seen = [];
-        const r = await newPage(browser, { seed: { 'wx.last': { type: 'place', place: GEORGETOWN }, 'wx.layout': layoutWith(true) }, ensSeen: seen, omDown: { value: 'network' } });
+        const r = await newPage(browser, { seed: { 'wx.last': { type: 'place', place: GEORGETOWN }, 'wx.layout': layoutWith(true, { dew: true, bandPressure: true, bandGusts: true }, ['temp', 'wind']) }, ensSeen: seen, omDown: { value: 'network' } });
         await r.page.goto(BASE);
         await loaded(r.page);
         await r.page.waitForFunction(() => window.__wx.state.model?.backup && !window.__wx.state.loading);
         await r.page.waitForTimeout(600);
         check(seen.length === 0 && await r.page.locator('#graph .mg-band').count() === 0, 'while the NWS backup is showing, no ensemble request is made and no band is drawn');
+        check(await r.page.locator('#graph .mg-dew').count() === 1, 'the dew point line still draws in the NWS backup (NWS has dew points)');
         await r.context.close();
       }
       // An answer that arrives after you've moved to another place is ignored
@@ -1454,8 +1463,179 @@ async function main() {
         const mid = await r.page.evaluate(() => ({ spread: !!window.__wx.state.model.spread, band: !!document.querySelector('#graph .mg-band') }));
         check(!mid.spread && !mid.band, 'a late answer for the place you left is ignored');
         await r.page.waitForFunction(() => window.__wx.state.model?.spread, null, { timeout: 12000 });
-        const own = await r.page.evaluate(() => Math.max(...window.__wx.state.model.spread.hi));
+        const own = await r.page.evaluate(() => Math.max(...window.__wx.state.model.spread.vars.temperature_2m.hi.filter((v) => v != null)));
         check(own > 20 && seen.length === 2, `London then gets its own spread (${own.toFixed(0)}° at most above the median; ${seen.length} requests in all)`);
+        await r.context.close();
+      }
+    }
+
+    // Pressure and gust ranges, and the dew point line
+    console.log('Pressure and gust ranges, dew point');
+    {
+      const layout = (extras = {}, shown = ['temp', 'wind', 'pressure']) => ({
+        sections: [{ id: 'daily', visible: true }, { id: 'graph', visible: true }, { id: 'radar', visible: false }],
+        tiles: ['wind', 'humidity', 'pressure', 'aqi', 'uv', 'sun', 'snow'].map((id) => ({ id, visible: id !== 'snow' })),
+        graphs: ['temp', 'precip', 'wind', 'pressure', 'humidity', 'uv', 'ptrend', 'snowdepth', 'freeze'].map((id) => ({ id, visible: shown.includes(id) })),
+        graphDays: 7, graphExtras: { feels: false, pop: false, band: false, bandPressure: false, bandGusts: false, dew: false, ...extras },
+      });
+      const waitFor = async (fn, ms = 8000) => { for (let t = 0; t < ms && !(await fn()); t += 100) await new Promise((r) => setTimeout(r, 100)); };
+      const flip = async (page, extra) => {
+        await page.click('#settings-btn');
+        await page.waitForSelector('#settings.is-open');
+        await page.click(`#graph-extras label:has(input[data-extra="${extra}"])`);
+        await page.click('#settings-done');
+      };
+      const ensSeen = [];
+      const { page, errors, context } = await newPage(browser, { seed: { 'wx.last': { type: 'place', place: GEORGETOWN }, 'wx.layout': layout() }, ensSeen });
+      await page.goto(BASE);
+      await loaded(page);
+      await page.waitForTimeout(500);
+      check(ensSeen.length === 0 && await page.locator('#graph .mg-dew').count() === 0 && await page.locator('#graph .mg-band').count() === 0, 'by default: no dew point line, no bands and no ensemble request');
+      await page.click('#settings-btn');
+      await page.waitForSelector('#settings.is-open');
+      const switches = await page.evaluate(() => {
+        const labels = [...document.querySelectorAll('#graph-extras label')].map((l) => l.textContent.replace(/\s+/g, ' ').trim());
+        return { labels, on: [...document.querySelectorAll('#graph-extras input')].filter((i) => i.checked).length };
+      });
+      await page.click('#settings-done');
+      check(['Dew point on the Temperature graph', 'Range of model runs on the Pressure graph', 'Range of model runs on the Wind graph (gusts)'].every((l) => switches.labels.includes(l)) && switches.on === 0,
+        `Settings offers the dew point and the pressure and gust ranges, all switched off (${switches.labels.length} extras)`);
+
+      // The maths, on the real recorded response and on made-up data
+      const pure = await page.evaluate(async (real) => {
+        const E = await import('./js/ensemble.js');
+        const names = ['temperature_2m', 'pressure_msl', 'wind_gusts_10m'];
+        const sp = E.spreadFromEnsemble(real, names, 5);
+        const old = { time: [0], lo: [-1], hi: [1] }; // a spread saved before several variables were supported
+        const lay = { sections: [{ id: 'graph', visible: true }], graphs: [{ id: 'temp', visible: true }, { id: 'wind', visible: true }, { id: 'pressure', visible: false }], graphExtras: { band: true, bandPressure: true, bandGusts: true } };
+        return {
+          members: sp.members,
+          vars: names.map((n) => ({ n, len: sp.vars[n].lo.length, nulls: sp.vars[n].lo.filter((x) => x == null).length, ok: sp.vars[n].lo.every((x, i) => x <= 0 && sp.vars[n].hi[i] >= 0) })),
+          old: [E.spreadVar(old, 'temperature_2m')?.lo[0], E.spreadVar(old, 'pressure_msl'), E.spreadHas(old, ['temperature_2m']), E.spreadHas(old, ['temperature_2m', 'pressure_msl'])],
+          need: [E.spreadVariablesNeeded(lay).join(), E.spreadVariablesNeeded({ ...lay, sections: [{ id: 'graph', visible: false }] }).join(), E.spreadVariablesNeeded({ ...lay, graphExtras: {} }).join()],
+          deltas: [E.deltaFor('pressure_msl', 10, { pressure: 'inHg' }), E.deltaFor('pressure_msl', 10, { pressure: 'hPa' }), E.deltaFor('wind_gusts_10m', 16.09344, { wind: 'mph' }), E.deltaFor('wind_gusts_10m', 10, { wind: 'kmh' }), E.deltaFor('temperature_2m', 5, { temp: 'F' })],
+          url: E.spreadUrl({ lat: 39.7, lon: -105.7 }, names),
+        };
+      }, fx('om-ensemble-gfs025.json'));
+      check(pure.members === 31 && pure.vars.every((v) => v.len === 72 && v.nulls === 0 && v.ok), `the real recorded response gives temperature, pressure and gust spreads for 72 hours from ${pure.members} runs, each straddling its median`);
+      check(JSON.stringify(pure.old) === '[-1,null,true,false]', 'a spread saved before several variables were supported still reads as the temperature range');
+      check(pure.need.join(' | ') === 'temperature_2m,wind_gusts_10m |  | ', `only the ranges that are switched on and whose graph is showing are needed (${pure.need.join(' | ')})`);
+      check(Math.abs(pure.deltas[0] - 0.29530) < 0.0005 && pure.deltas[1] === 10 && Math.abs(pure.deltas[2] - 10) < 1e-6 && pure.deltas[3] === 10 && pure.deltas[4] === 9, `differences convert by variable: 10 hPa = ${pure.deltas[0].toFixed(3)} inHg, 16.09 km/h = ${pure.deltas[2].toFixed(1)} mph, 5 °C = ${pure.deltas[4]} °F`);
+      check(new URL(pure.url).searchParams.get('hourly') === 'temperature_2m,pressure_msl,wind_gusts_10m', 'one request asks for all the variables');
+
+      // Dew point: a dotted line on the Temperature graph
+      await flip(page, 'dew');
+      const dew = await page.evaluate(async () => {
+        const { fmtTemp } = await import('./js/format.js');
+        const v = window.__wx.state.view, u = window.__wx.state.units, H = v.hourly;
+        const start = v.daily[v.todayIdx].date;
+        const i0 = H.time.findIndex((t) => t >= start);
+        const g = window.__wx.state.graph;
+        g.select(30);
+        const tempTicks = [...document.querySelectorAll('#graph .mg-axis .mg-tick')].map((t) => t.textContent).filter((t) => t.endsWith('°')).map(parseFloat);
+        const dewF = Array.from({ length: g.hours }, (_, k) => (H.dew[i0 + k] * 9) / 5 + 32);
+        return {
+          readout: document.querySelector('#graph .mg-readout').textContent.replace(/\s+/g, ''), want: `Dewpoint${fmtTemp(H.dew[i0 + 30], u)}`.replace(/\s+/g, ''),
+          bottom: Math.min(...tempTicks), minDew: Math.min(...dewF), legend: document.querySelector('#graph .mg-title').textContent.replace(/\s+/g, ' '),
+          keyLines: document.querySelectorAll('#graph .mg-title .mg-key').length,
+        };
+      });
+      check(await page.locator('#graph .mg-dew').count() === 1 && dew.legend.includes('Dew point') && ensSeen.length === 0, `switching on the dew point draws its line and legend, with no ensemble request ("${dew.legend}")`);
+      check(dew.readout.includes(dew.want), `tapping an hour reads its dew point (${dew.want})`);
+      check(dew.bottom <= dew.minDew, `the temperature scale grows to include it (down to ${dew.bottom}° for a lowest dew point of ${dew.minDew.toFixed(0)}°)`);
+      check(dew.keyLines === 0, 'a single legend entry stays on the title line');
+      await page.click('#settings-btn');
+      await page.waitForSelector('#settings.is-open');
+      await page.click('#graphs-list label:has(input[data-id="humidity"])');
+      await page.click('#settings-done');
+      const both = await page.evaluate(() => { window.__wx.state.graph.select(30); return (document.querySelector('#graph .mg-readout').textContent.match(/Dew point/g) || []).length; });
+      check(both === 1, 'with the Humidity graph also on, the dew point is read once, not twice');
+      await page.click('#settings-btn');
+      await page.waitForSelector('#settings.is-open');
+      await page.click('#graphs-list label:has(input[data-id="humidity"])');
+      await page.click('#settings-done');
+
+      // The ranges: one request per change, always for exactly the variables that are needed
+      await flip(page, 'band');
+      await waitFor(() => ensSeen.length >= 1);
+      const reqs = [ensSeen[0]?.hourly];
+      await flip(page, 'bandPressure');
+      await waitFor(() => ensSeen.length >= 2);
+      reqs.push(ensSeen[1]?.hourly);
+      await flip(page, 'bandGusts');
+      await waitFor(() => ensSeen.length >= 3);
+      reqs.push(ensSeen[2]?.hourly);
+      await page.waitForFunction(() => document.querySelectorAll('#graph .mg-band').length >= 3, null, { timeout: 8000 });
+      check(ensSeen.length === 3 && reqs.join(' | ') === 'temperature_2m | temperature_2m,pressure_msl | temperature_2m,pressure_msl,wind_gusts_10m', `each range switched on makes ONE request for everything needed (${reqs.join(' | ')})`);
+      const key = await page.evaluate(() => ({ lines: document.querySelectorAll('#graph .mg-title .mg-key').length, text: document.querySelector('#graph .mg-title .mg-key')?.textContent.replace(/\s+/g, ' ') }));
+      check(key.lines === 1 && key.text.includes('Dew point') && key.text.includes('Range of model runs'), `the Temperature legend moves to a second line when it has two entries ("${key.text}")`);
+
+      const shape = await page.evaluate(() => {
+        const g = window.__wx.state.graph;
+        const mean = (a) => a.reduce((x, y) => x + y, 0) / a.length;
+        const out = {};
+        for (const which of ['pressure', 'gusts']) {
+          const rows = [];
+          for (let k = 0; k < g.hours; k++) { const r = g.bandAt(k, which); if (r) rows.push({ k, ...r }); }
+          const width = (a, b) => mean(rows.filter((r) => r.k >= a && r.k < b).map((r) => r.hi - r.lo));
+          out[which] = { covered: rows.length, around: rows.every((r) => r.lo <= r.line && r.line <= r.hi), strict: rows.every((r) => r.lo < r.line && r.line < r.hi), minLo: Math.min(...rows.map((r) => r.lo)), maxHi: Math.max(...rows.map((r) => r.hi)), day1: width(24, 48), day6: width(144, 168) };
+        }
+        g.select(30);
+        const pr = g.bandAt(30, 'pressure'), gu = g.bandAt(30, 'gusts');
+        const pTicks = [...document.querySelectorAll('#graph .mg-axis .mg-tick')].map((t) => t.textContent).filter((t) => /^\d+\.\d+$/.test(t)).map(parseFloat);
+        return {
+          ...out, hours: g.hours, pTop: Math.max(...pTicks), pBottom: Math.min(...pTicks),
+          readout: document.querySelector('#graph .mg-readout').textContent.replace(/\s+/g, ''),
+          wantP: `Range${pr.lo.toFixed(2)}–${pr.hi.toFixed(2)}inHg`, wantG: `Gustrange${Math.round(gu.lo)}–${Math.round(gu.hi)}mph`,
+          titles: [...document.querySelectorAll('#graph .mg-title')].map((t) => t.textContent.replace(/\s+/g, ' ')),
+        };
+      });
+      check(shape.pressure.covered === shape.hours && shape.pressure.strict, `the pressure band covers every hour and wraps the pressure line (${shape.pressure.covered} of ${shape.hours} h)`);
+      check(shape.pressure.day6 > 2 * shape.pressure.day1, `it is narrow tomorrow and wide later in the week (${shape.pressure.day1.toFixed(2)} → ${shape.pressure.day6.toFixed(2)} inHg wide)`);
+      check(shape.pTop >= shape.pressure.maxHi && shape.pBottom <= shape.pressure.minLo, `the pressure scale grows to include it (${shape.pBottom} to ${shape.pTop} inHg)`);
+      check(shape.readout.includes(shape.wantP) && shape.titles.some((t) => t.startsWith('Pressure') && t.includes('Range of model runs')), `the pressure legend and tap readout carry it (${shape.wantP})`);
+      check(shape.gusts.covered === shape.hours && shape.gusts.around && shape.gusts.minLo >= 0, `the gust band covers every hour, wraps the gust line and never goes below 0 (lowest edge ${shape.gusts.minLo.toFixed(1)} mph)`);
+      check(shape.gusts.day6 > 2 * shape.gusts.day1, `the gust band is narrow tomorrow and wide later (${shape.gusts.day1.toFixed(1)} → ${shape.gusts.day6.toFixed(1)} mph wide)`);
+      check(shape.readout.includes(shape.wantG) && shape.titles.some((t) => t.startsWith('Wind') && t.includes('Gust range')), `the wind legend and tap readout carry it (${shape.wantG})`);
+
+      // Metric: the same bands in hPa and km/h
+      const widths = () => page.evaluate(() => { const g = window.__wx.state.graph; const p = g.bandAt(100, 'pressure'), q = g.bandAt(100, 'gusts'); return [p.hi - p.lo, q.hi - q.lo]; });
+      const [pIn, gMph] = await widths();
+      await page.click('#settings-btn');
+      await page.waitForSelector('#settings.is-open');
+      await page.click('[data-preset="metric"]');
+      await page.click('#settings-done');
+      const [pHpa, gKmh] = await widths();
+      check(Math.abs(pHpa / pIn - 33.8639) < 0.02 && Math.abs(gKmh / gMph - 1.609344) < 0.01, `in metric the bands are the same size in hPa and km/h (${pIn.toFixed(2)} inHg = ${pHpa.toFixed(1)} hPa; ${gMph.toFixed(1)} mph = ${gKmh.toFixed(1)} km/h)`);
+      await page.click('#settings-btn');
+      await page.waitForSelector('#settings.is-open');
+      await page.click('[data-preset="us"]');
+      await page.click('#settings-done');
+
+      // Covered and fresh: no new request, even after a range is switched off; only what is still needed is asked for later
+      await page.evaluate(() => window.__wx.refresh());
+      await page.waitForFunction(() => !window.__wx.state.loading);
+      await flip(page, 'bandPressure');
+      await page.evaluate(() => window.__wx.refresh());
+      await page.waitForFunction(() => !window.__wx.state.loading);
+      await page.waitForTimeout(400);
+      check(ensSeen.length === 3, `a refresh, or switching a range off, makes no new request while the saved spread covers it (${ensSeen.length} requests)`);
+      await page.evaluate(() => { window.__wx.state.model.spread.fetchedAt -= 7 * 3600e3; });
+      await page.evaluate(() => window.__wx.refresh());
+      await waitFor(() => ensSeen.length >= 4);
+      check(ensSeen.length === 4 && ensSeen[3].hourly === 'temperature_2m,wind_gusts_10m', `after 6 hours it asks only for the ranges still switched on (${ensSeen[3]?.hourly})`);
+      check(errors.length === 0, `no page errors${errors.length ? `: ${errors.join(' | ')}` : ''}`);
+      await context.close();
+
+      // A range is only fetched while its graph is showing
+      for (const [extras, shown, want] of [[{ bandPressure: true, bandGusts: true }, ['temp'], null], [{ band: true, bandPressure: true }, ['temp', 'wind'], 'temperature_2m']]) {
+        const seen = [];
+        const r = await newPage(browser, { seed: { 'wx.last': { type: 'place', place: GEORGETOWN }, 'wx.layout': layout(extras, shown) }, ensSeen: seen });
+        await r.page.goto(BASE);
+        await loaded(r.page);
+        await r.page.waitForTimeout(want ? 2500 : 1200);
+        check(want === null ? seen.length === 0 : seen.length === 1 && seen[0].hourly === want,
+          want === null ? 'ranges for graphs that are hidden are not requested' : `only the range whose graph is showing is requested (${seen[0]?.hourly})`);
         await r.context.close();
       }
     }

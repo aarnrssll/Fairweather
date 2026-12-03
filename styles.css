@@ -371,6 +371,10 @@ body.graph-full { overflow: hidden; }
 .mg-temp-line { stroke: var(--temp-line); }
 .mg-temp-fill { fill-opacity: var(--temp-fill-opacity); }
 .mg-band { fill: var(--band); stroke: none; }
+/* Dew point on the Temperature graph: a dotted line in the humidity green, beside the temperature line */
+.mg-dew { stroke: var(--series-humidity); stroke-width: 2; stroke-dasharray: 1.5 4; }
+.mg-dot-dew { fill: var(--series-humidity); }
+.sw-dew { background: none; border-top: 2px dotted var(--series-humidity); height: 0 !important; vertical-align: 3px !important; }
 .sw-band { background: var(--band); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text-secondary) 45%, transparent); }
 .mg-wind { stroke: var(--series-wind); }
 .mg-gust { stroke: var(--series-gust); }

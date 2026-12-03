@@ -10,22 +10,24 @@ last forecast it loaded.
 - **Current conditions:** temperature, feels-like, wind and gusts, humidity, barometric pressure with a
   rising/steady/falling trend, air quality, UV index, sunrise and sunset, and an optional Snow tile (snow on the
   ground, new snow in the next 24 hours, freezing level).
-- **Forecast confidence:** switch on "Range of model runs" (Settings › Forecast graph) to shade a band around the
-  temperature line: the middle 80% of the 31 runs of the GFS ensemble (Open-Meteo's ensemble service). It's narrow
-  for tomorrow and wide later in the week, so you can see how sure the forecast is. The band is the line plus and
-  minus the runs' spread, so it always wraps the line you see (the line itself is Open-Meteo's blend of models);
-  tapping an hour reads its range. It's fetched only while switched on, at most every 6 hours per place, and
-  saved with the forecast. If the service doesn't answer, or the NWS backup is showing, there's simply no band.
-  It shows how much the model runs disagree; it isn't a guarantee that the temperature will fall inside it.
+- **Forecast confidence:** switch on "Range of model runs" for the Temperature, Pressure or Wind (gusts) graph
+  (Settings › Forecast graph) to shade a band around its line: the middle 80% of the 31 runs of the GFS ensemble
+  (Open-Meteo's ensemble service). It's narrow for tomorrow and wide later in the week, so you can see how sure the
+  forecast is. A band is the line plus and minus the runs' spread, so it always wraps the line you see (the line
+  itself is Open-Meteo's blend of models); tapping an hour reads its range. Ranges are fetched only while
+  switched on and their graph is showing, all in one request (each adds about 3 requests to Open-Meteo's
+  allowance), at most every 6 hours per place, and saved with the forecast. If the service doesn't answer, or the
+  NWS backup is showing, there's simply no band. A band shows how much the model runs disagree; it isn't a
+  guarantee that the weather will fall inside it.
 - **Rain in the next 2 hours:** when rain or snow is falling or due within 2 hours, the current conditions say so
   ("Rain starting in about 25 min", "Light snow, stopping in about 40 min") above a chart of 15-minute bars showing
   how hard it falls. From Open-Meteo's 15-minute forecast; hidden on dry days and during the NWS backup.
 - **Forecast graph:** up to 10 days (7 by default), hour by hour, in up to seven panels on one time axis:
-  - temperature, with daily highs and lows and weather icons, and optionally a band showing how much the model
-    runs disagree (see Forecast confidence below)
+  - temperature, with daily highs and lows and weather icons; optionally a dotted dew point line and a band
+    showing how much the model runs disagree (see Forecast confidence below)
   - precipitation (rain, showers, snow) with low, mid and high cloud cover
-  - wind speed, gusts and direction arrows
-  - barometric pressure
+  - wind speed, gusts (optionally with a range band) and direction arrows
+  - barometric pressure (optionally with a range band)
   - humidity, and UV index with its Low → Extreme bands (both optional)
   - snow depth on the ground, with each day's new snow (optional)
   - freezing level, with a dashed line at the place's own elevation: when the freezing level drops below it,
@@ -60,8 +62,9 @@ last forecast it loaded.
     NWS forecasts stop at 7 days), and show, hide and reorder the Temperature, Precipitation & clouds, Wind
     and Pressure graphs, plus Humidity, UV index, Pressure change (3 h), Snow depth and Freezing level graphs
     (off by default). Extras (off by default): a
-    feels-like line on the Temperature graph, a chance-of-precipitation row on the Precipitation graph, and
-    "Range of model runs" on the Temperature graph (see Forecast confidence).
+    feels-like line and a dew point line on the Temperature graph, a chance-of-precipitation row on the
+    Precipitation graph, and "Range of model runs" on the Temperature, Pressure and Wind graphs (see Forecast
+    confidence).
   - Current conditions: show, hide and reorder the Wind, Humidity, Pressure, Air quality, UV index, Sunrise & sunset and
     Snow (off by default). Snow depth and elevations follow the precipitation unit (in and ft, or cm and m).
   - Settings are saved on the phone; "Reset layout to default" restores the original layout.
