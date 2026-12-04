@@ -76,7 +76,7 @@ last forecast it loaded.
   connection (a stalled connection usually recovers), then (for US places) uses the National Weather Service
   forecast instead, with a note saying so; pressure (and its graphs), cloud layers, UV, air quality, snow depth,
   freezing level and the rain note are unavailable until
-  Open-Meteo is back, and the app switches back automatically (it checks every 2 minutes). Outside the US it
+  Open-Meteo is back, and the app switches back automatically (it checks again after 15 seconds and 45 seconds, then every 2 minutes). Outside the US it
   shows saved weather or "Couldn't reach the forecast service" ("No connection" only when the phone is offline).
   Settings › About → "Open-Meteo connection" shows how forecast requests went on this phone over the last 7 days:
   how many failed, and how many answered slowly (4 seconds or more). Tap the row (chevron; folded away by default)

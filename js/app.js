@@ -96,6 +96,7 @@ function getAbout() {
 // ---------------- Selection & loading ----------------
 
 function select(sel, { refresh = true } = {}) {
+  resetUpgrade(); // a new place starts the backup recheck schedule over
   state.selection = sel;
   places.setLast(sel);
   state.error = null;
@@ -167,7 +168,8 @@ async function load() {
         : 'error';
     state.offlineReason = reason;
     if (state.model) state.offline = true;
-    else state.error = {
+    if (state.model?.backup) scheduleUpgrade(state.model); // a failed recheck doesn't end the schedule
+    if (!state.model) state.error = {
       offline: 'No connection, and there’s no saved forecast for this place yet. It will load when you’re back online.',
       unreachable: 'Couldn’t reach the forecast service. It may be busy, or blocked on this network. Pull down to try again.',
       error: 'Couldn’t load the forecast. Pull down to try again.',
@@ -208,17 +210,24 @@ async function saveOthers() {
 }
 
 /**
- * While the backup (NWS) forecast is showing, try Open-Meteo again every 2 minutes (while the app
- * is on screen) and switch back once it answers.
+ * While the backup (NWS) forecast is showing, try Open-Meteo again (while the app is on screen) and switch
+ * back once it answers: after 15 s, after 45 s more, then every 2 minutes. A short outage clears quickly; a
+ * long one settles at the slow pace. Pull to refresh, a new place, or coming back to the app starts over.
  */
+const UPGRADE_DELAYS_MS = [15 * 1000, 45 * 1000, 2 * 60 * 1000]; // the last one repeats
 let upgradeTimer = null;
+let upgradeTries = 0;
+function resetUpgrade() {
+  clearTimeout(upgradeTimer);
+  upgradeTries = 0;
+}
 function scheduleUpgrade(model) {
   clearTimeout(upgradeTimer);
-  if (!model?.backup) return;
+  if (!model?.backup) { upgradeTries = 0; return; }
   upgradeTimer = setTimeout(() => {
-    if (state.model?.backup && !document.hidden && !state.loading) load();
+    if (state.model?.backup && !document.hidden && !state.loading) { upgradeTries++; load(); }
     else scheduleUpgrade(state.model);
-  }, 2 * 60 * 1000);
+  }, UPGRADE_DELAYS_MS[Math.min(upgradeTries, UPGRADE_DELAYS_MS.length - 1)]);
 }
 
 async function refreshCurrentLocation() {
@@ -491,6 +500,7 @@ function swipe(dir) {
 
 function refresh() {
   if (!state.selection) return;
+  resetUpgrade();
   if (state.selection.type === 'current') refreshCurrentLocation();
   else load();
 }
@@ -498,6 +508,8 @@ function refresh() {
 // ---------------- Lifecycle ----------------
 
 document.addEventListener('visibilitychange', () => {
+  // Back in the app with the backup still showing: recheck Open-Meteo soon (a connection that was waking up may be fine now)
+  if (document.visibilityState === 'visible' && state.model?.backup && !state.loading) { upgradeTries = 0; scheduleUpgrade(state.model); }
   if (document.visibilityState === 'visible' && state.model && Date.now() - state.model.fetchedAt > STALE_MS) refresh();
 });
 window.addEventListener('online', () => { if (state.offline) refresh(); });
