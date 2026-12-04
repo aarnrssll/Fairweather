@@ -536,6 +536,16 @@ body.radar-full { overflow: hidden; }
 .about-credits { margin: 4px 0 0; padding-left: 18px; font-size: 13px; color: var(--text-secondary); }
 .about-credits li { margin: 3px 0; }
 .about-clear { justify-self: start; min-height: 36px; padding: 0; }
+/* "Open-Meteo connection": the summary is the button that shows or hides the failures */
+.conn-toggle {
+  display: flex; align-items: center; gap: 8px; width: 100%; min-height: 44px; padding: 0;
+  background: none; border: 0; font: inherit; color: inherit; text-align: left; cursor: pointer;
+}
+.conn-toggle:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 6px; }
+.conn-text { display: grid; gap: 2px; flex: 1; min-width: 0; }
+.conn-chev { display: inline-flex; color: var(--text-secondary); transition: transform .2s ease; }
+.conn-toggle[aria-expanded="true"] .conn-chev { transform: rotate(180deg); }
+#about-failures[hidden] { display: none; }
 /* Keep the map library's internal layers (z-index up to 1000) inside the map, below sheets and dialogs. */
 .radar-map { position: relative; isolation: isolate; z-index: 0; }
 .setting-stack { flex-direction: column; align-items: stretch; gap: 8px; padding: 12px 14px; }

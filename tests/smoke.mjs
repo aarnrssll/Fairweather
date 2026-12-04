@@ -60,6 +60,7 @@ async function routes(context, opt = {}) {
     // Open-Meteo trouble: down (no answer), failing once then fine, or answering with garbage
     if (opt.omDown?.value === 429) return json(route, { error: true, reason: 'Too many requests' }, 429);
     if (opt.omDown?.value) return route.abort(opt.omDown.value === 'timeout' ? 'timedout' : 'failed');
+    if (opt.omStall?.remaining > 0 && u.searchParams.get('hourly')) { opt.omStall.remaining--; return; } // never answers: the app times out
     if (opt.omFlaky?.remaining > 0 && u.searchParams.get('hourly')) { opt.omFlaky.remaining--; return route.abort('failed'); }
     if (opt.omBad && u.searchParams.get('hourly')) return json(route, {});
     const lats = u.searchParams.get('latitude').split(',').map(Number);
@@ -132,6 +133,7 @@ async function routes(context, opt = {}) {
     if (opt.nwsDown) return json(route, { title: 'Unexpected Problem' }, 500);
     const u = new URL(route.request().url());
     const p = u.pathname;
+    if (opt.probeDown?.value && p === '/points/38.9,-77.0') return route.abort('failed'); // the connection log's "is the internet up?" check
     if (p.startsWith('/points/')) {
       const lat = Number(p.split('/')[2].split(',')[0]);
       return lat > 45 ? json(route, { title: 'Data Unavailable For Requested Point' }, 404) : json(route, fx('nws-points.json'));
@@ -1680,7 +1682,8 @@ async function main() {
       await page.goto(BASE);
       await loaded(page);
       await page.waitForFunction(() => window.__wx.state.model?.backup);
-      const row = () => page.evaluate(() => document.querySelector('#about-connection')?.innerText.replace(/\s+/g, ' ').trim() ?? '');
+      // (textContent: the failures are folded away until the row is opened; the checks below read everything)
+      const row = () => page.evaluate(() => document.querySelector('#about-connection')?.textContent.replace(/\s+/g, ' ').trim() ?? '');
       await about(page);
       let r = await row();
       check(/^Open-Meteo connection 2 of 2 forecast requests failed in the last 7 days/.test(r) && (r.match(/couldn’t connect/g) || []).length === 2,
@@ -1723,12 +1726,149 @@ async function main() {
       await page.waitForFunction(() => !window.__wx.state.loading);
       await page.click('#settings-btn');
       await page.waitForSelector('#settings.is-open');
+      await page.click('.conn-toggle');
       await page.click('#about-clear-log');
-      check((await row()).includes('No problems in the last 7 days') && await page.locator('#about-clear-log').count() === 0, 'Clear empties the list');
+      check((await row()).includes('No problems in the last 7 days') && await page.locator('#about-clear-log').count() === 0 && await page.locator('.conn-toggle').count() === 0, 'Clear empties the list');
       await page.click('#settings-done');
       const real = errors.filter((e) => !/Failed to load resource/.test(e));
       check(real.length === 0, `no page errors${real.length ? `: ${real.join(' | ')}` : ''}`);
       await context.close();
+    }
+
+    // A stalled forecast is retried; the log says when and how it failed; the failure list folds away
+    console.log('Open-Meteo retry and log notes');
+    {
+      // Run the page's clock forward until the app has a forecast (its timers: the 6 s limit, then the 1.5 s pause)
+      const skipAhead = async (context, page, done) => {
+        for (let i = 0; i < 40 && !(await page.evaluate(done)); i++) { await context.clock.fastForward(2000); await page.waitForTimeout(100); }
+      };
+      const logEntries = (page) => page.evaluate(() => JSON.parse(localStorage.getItem('wx.omFailures') || '{}'));
+      const have = (key) => `() => (localStorage.getItem('wx.omFailures') || '').includes('${key}')`;
+      // 1. One stall, then an answer: the retry gets the forecast and nothing goes wrong on screen
+      {
+        const omStall = { remaining: 1 };
+        const { page, errors, context } = await newPage(browser, { seed: { 'wx.last': { type: 'place', place: GEORGETOWN } }, omStall, nearStation: true });
+        await page.goto(BASE);
+        await skipAhead(context, page, () => !!window.__wx.state.model && !window.__wx.state.loading);
+        const st = await page.evaluate(() => ({ backup: !!window.__wx.state.model.backup, offline: window.__wx.state.offline, error: window.__wx.state.error }));
+        check(!st.backup && !st.offline && !st.error && omStall.remaining === 0, 'a stalled forecast is retried and the retry gets the real forecast (no backup, no error)');
+        await page.waitForFunction(have('"net":"ok"'), null, { timeout: 8000 });
+        const l1 = await logEntries(page);
+        const day = Object.values(l1.days)[0];
+        const f = l1.recent[0];
+        check(l1.recent.length === 1 && day.ok === 1 && day.fail === 1 && f.kind === 'timeout' && f.attempt === 1 && f.why === 'screen' && f.ms >= 6000 && f.ms < 7000, `the log has the stalled first try and the answered retry (${JSON.stringify(f)})`);
+        check(f.sinceOpen < 20 && f.net === 'ok', `the failure is noted as right after opening, with the rest of the internet reachable (sinceOpen ${f.sinceOpen}, net ${f.net})`);
+        await page.click('#settings-btn');
+        await page.waitForSelector('#settings.is-open');
+        await page.click('.conn-toggle');
+        const txt = (await text(page, '#about-failures')).replace(/\s+/g, ' ');
+        check(/no answer in 6 s · first try · right after opening the app · other sites were reachable/.test(txt), `About spells it out (${txt})`);
+        check(errors.filter((e) => !/Failed to load resource/.test(e)).length === 0, 'no page errors');
+        await context.close();
+      }
+      // 2. Stalls twice: the backup forecast (as before), both tries logged, no internet noted when the check fails too
+      {
+        const omStall = { remaining: 99 };
+        const probeDown = { value: true };
+        const { page, context } = await newPage(browser, { seed: { 'wx.last': { type: 'place', place: GEORGETOWN } }, omStall, probeDown, nearStation: true });
+        await page.goto(BASE);
+        await skipAhead(context, page, () => !!window.__wx.state.model?.backup);
+        await page.waitForFunction(() => JSON.parse(localStorage.getItem('wx.omFailures') || '{}').recent?.length === 2, null, { timeout: 8000 });
+        await page.waitForFunction(have('"net":"down"'), null, { timeout: 8000 });
+        const l2 = await logEntries(page);
+        check(l2.recent.map((f) => f.attempt).join() === '1,2' && l2.recent.every((f) => f.kind === 'timeout' && f.net === 'down'), 'both tries are logged (first try, retry); with the internet check failing too it says so');
+        check(await page.evaluate(() => window.__wx.state.model.backup === true), 'after two stalls the NWS backup forecast is shown, as before');
+        await about(page);
+        const both = await page.evaluate(() => document.querySelector('#about-failures').textContent.replace(/\s+/g, ' '));
+        check(both.includes('first try') && both.includes('retry') && both.includes('no internet at that moment'), `About lists both tries and "no internet at that moment" (${both.trim().slice(0, 100)}…)`);
+        await context.close();
+      }
+      // 3. Offline: no internet check is made, and the log says the phone was offline
+      {
+        const offline = { value: false };
+        const { page, context } = await newPage(browser, { seed: { 'wx.last': { type: 'place', place: GEORGETOWN } }, offline, nearStation: true });
+        await page.goto(BASE);
+        await loaded(page);
+        offline.value = true;
+        await context.setOffline(true);
+        await page.evaluate(() => window.__wx.refresh());
+        await skipAhead(context, page, () => !window.__wx.state.loading);
+        await page.waitForTimeout(600);
+        const l3 = await logEntries(page);
+        check(l3.recent.length === 2 && l3.recent.every((f) => f.online === false && f.net === undefined), `offline: failures say the phone was offline, and no internet check is made`);
+        await context.close();
+      }
+      // 4. Labels and counts, with made-up entries, on a page with no failures
+      {
+        const { page, errors, context } = await newPage(browser, { seed: { 'wx.last': { type: 'place', place: GEORGETOWN } }, nearStation: true });
+        await page.goto(BASE);
+        await loaded(page);
+        const u = await page.evaluate(async () => {
+          const L = await import('./js/connection-log.js');
+          const now = Date.now();
+          L.clearLog();
+          const notes = {
+            old: L.failureNotes({ kind: 'timeout', ms: 12000 }), soon: L.failureNotes({ attempt: 2, sinceOpen: 5, why: 'saving', net: 'ok' }), late: L.failureNotes({ attempt: 1, sinceOpen: 300, net: 'down' }),
+          };
+          L.recordSuccess(now, 5000); L.recordSuccess(now, 100); L.recordSuccess(now, 4000);
+          const slow = L.summary(now).slow;
+          return { notes, slow, since: L.secondsSinceOpen(Date.now() + 90000) >= 90 };
+        });
+        check(u.notes.old.length === 0 && u.notes.soon.join() === 'retry,background save of another place,right after opening the app,other sites were reachable' && u.notes.late.join() === 'first try,no internet at that moment',
+          `notes: old entries have none; new ones list the try, the background save, right after opening and the internet check (${u.notes.soon.join(' | ')} / ${u.notes.late.join(' | ')})`);
+        check(u.slow === 2 && u.since, 'answers of 4 s or more are counted as slow; seconds since opening are measured');
+        await page.click('#settings-btn');
+        await page.waitForSelector('#settings.is-open');
+        const noFail = await text(page, '#about-connection');
+        check(noFail.includes('No failures in the last 7 days · 2 slow answers (over 4 s)') && await page.locator('.conn-toggle').count() === 0, `with no failures there's no chevron, and slow answers are still reported (${noFail.replace(/\s+/g, ' ')})`);
+        await page.click('#settings-done');
+        await context.close();
+      }
+      // 5. The failure list folds away: closed by default, a chevron opens it
+      {
+        const omDown = { value: 'network' };
+        const { page, errors, context } = await newPage(browser, { seed: { 'wx.last': { type: 'place', place: GEORGETOWN } }, omDown, nearStation: true });
+        await page.goto(BASE);
+        await loaded(page);
+        await page.waitForFunction(() => window.__wx.state.model?.backup);
+        // A background save asks with why 'saving', and the log says so
+        await page.evaluate(async () => {
+          const om = await import('./js/sources/openmeteo.js');
+          try { await om.getForecast({ lat: 51.5, lon: -0.1 }, 7, { why: 'saving' }); } catch { /* expected */ }
+        });
+        const saving = (await logEntries(page)).recent.filter((f) => f.why === 'saving').length;
+        check(saving === 2, `a background save is labelled in the log (${saving} entries)`);
+        await page.click('#settings-btn');
+        await page.waitForSelector('#settings.is-open');
+        const f0 = await page.evaluate(() => {
+          const b = document.querySelector('.conn-toggle');
+          const vis = (el) => !!el && el.offsetParent !== null;
+          return {
+            expanded: b.getAttribute('aria-expanded'), summary: vis(b.querySelector('.row-sub')), list: vis(document.querySelector('#about-failures')),
+            clear: vis(document.querySelector('#about-clear-log')), chev: !!b.querySelector('.conn-chev svg'), h: b.offsetHeight,
+            summaryText: b.querySelector('.row-sub').textContent,
+          };
+        });
+        check(f0.expanded === 'false' && f0.summary && !f0.list && !f0.clear && f0.chev && f0.h >= 44, `the failures are folded away by default: only the summary and a chevron show (${f0.summaryText})`);
+        await page.click('.conn-toggle');
+        await page.waitForTimeout(300);
+        const f1 = await page.evaluate(() => {
+          const b = document.querySelector('.conn-toggle');
+          return { expanded: b.getAttribute('aria-expanded'), list: document.querySelector('#about-failures li')?.offsetParent !== null, clear: document.querySelector('#about-clear-log').offsetParent !== null, turn: getComputedStyle(b.querySelector('.conn-chev')).transform };
+        });
+        check(f1.expanded === 'true' && f1.list && f1.clear && f1.turn !== 'none', 'tapping the row shows the failures and Clear, and turns the chevron');
+        await page.focus('.conn-toggle');
+        await page.keyboard.press('Enter');
+        check(await page.getAttribute('.conn-toggle', 'aria-expanded') === 'false' && !(await page.locator('#about-failures').isVisible()), 'Enter on the row folds them away again');
+        await page.click('.conn-toggle');
+        await page.click('#settings-done');
+        await page.waitForSelector('#settings', { state: 'hidden' });
+        await page.click('#settings-btn');
+        await page.waitForSelector('#settings.is-open');
+        check(await page.getAttribute('.conn-toggle', 'aria-expanded') === 'false', 'reopening Settings starts folded away again');
+        check(errors.filter((e) => !/Failed to load resource/.test(e)).length === 0, 'no page errors');
+        await context.close();
+      }
     }
 
     // Full-screen graph, following the phone's rotation

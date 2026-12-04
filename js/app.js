@@ -195,7 +195,7 @@ async function saveOthers() {
       const saved = getCachedWeather(place);
       if (saved && Date.now() - saved.fetchedAt < SAVE_FRESH_MS && forecastDays(saved) >= state.layout.graphDays) continue;
       try {
-        const model = await loadWeather(place, { days: state.layout.graphDays });
+        const model = await loadWeather(place, { days: state.layout.graphDays, why: 'saving' });
         if (place.isCurrent && place.name) model.place.name = place.name;
         setCachedWeather(place, model);
       } catch {

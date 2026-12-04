@@ -2,7 +2,7 @@
 // Data © Open-Meteo.com, CC BY 4.0.
 // Everything is requested in metric with Unix timestamps; the app converts for display.
 
-import { recordSuccess, recordFailure } from '../connection-log.js';
+import { recordSuccess, recordFailure, annotateFailure, secondsSinceOpen } from '../connection-log.js';
 
 const FORECAST = 'https://api.open-meteo.com/v1/forecast';
 const AIR = 'https://air-quality-api.open-meteo.com/v1/air-quality';
@@ -89,36 +89,60 @@ export function forecastUrl(place, days = 7) {
 }
 
 const MAX_FORECAST_DAYS = 10; // the graph shows at most 10 days (GRAPH_DAYS_MAX in settings.js)
-const FORECAST_TIMEOUT_MS = 12000;
+const FORECAST_TIMEOUT_MS = 6000; // a normal answer takes well under a second; a stalled connection is replaced by the retry
 const RETRY_DELAY_MS = 1500;
 
 /**
- * The forecast, with one quick retry: if the first try fails fast (network error, 429, 5xx),
- * wait 1.5 s and try again. A full timeout isn't retried, so a backup source isn't held up.
+ * The forecast, with one retry: if the first try fails (no answer, network error, 429, 5xx), wait 1.5 s and try
+ * again on a fresh connection. `why` ('screen' | 'saving') only labels the connection log.
  */
-export async function getForecast(place, days = 7) {
+export async function getForecast(place, days = 7, { why = 'screen' } = {}) {
   const url = forecastUrl(place, days);
-  const started = Date.now();
   try {
-    return await logged(url);
+    return await logged(url, { attempt: 1, why });
   } catch (e) {
-    if (!isUnavailable(e) || e.kind === 'timeout' || Date.now() - started > 4000) throw e;
+    if (!isUnavailable(e)) throw e;
     await sleep(RETRY_DELAY_MS);
-    return logged(url);
+    return logged(url, { attempt: 2, why });
   }
 }
 
 /** One forecast request, noted in the connection log (Settings › About) whether it worked or not. */
-async function logged(url) {
+async function logged(url, { attempt, why }) {
   const t = Date.now();
   try {
     const data = await fetchJson(url, { timeout: FORECAST_TIMEOUT_MS });
-    recordSuccess();
+    recordSuccess(Date.now(), Date.now() - t);
     return data;
   } catch (e) {
-    recordFailure(e, Date.now() - t);
+    const id = recordFailure(e, Date.now() - t, Date.now(), { attempt, why, sinceOpen: secondsSinceOpen(t) });
+    // No answer or no connection: find out in the background whether the rest of the internet was reachable.
+    if (e.kind === 'timeout' || e.kind === 'network') probeInternet().then((net) => { if (net) annotateFailure(id, { net }); });
     throw e;
   }
+}
+
+// A fixed point (not the user's place) on a host the app already uses; any answer at all, even an error, means
+// the internet works.
+const PROBE_URL = 'https://api.weather.gov/points/38.9,-77.0';
+let probing = null;
+function probeInternet() {
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) return Promise.resolve(null);
+  probing ||= (async () => {
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 4000);
+    try {
+      const res = await fetch(PROBE_URL, { signal: ctrl.signal, headers: { Accept: 'application/geo+json' } });
+      res.body?.cancel?.();
+      return 'ok';
+    } catch {
+      return 'down';
+    } finally {
+      clearTimeout(timer);
+      probing = null;
+    }
+  })();
+  return probing;
 }
 
 export async function getAirQuality(place) {

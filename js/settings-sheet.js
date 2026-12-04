@@ -27,6 +27,7 @@ export function createSettingsSheet({ getTheme, setTheme, getUnits, setUnits, ge
 
   function open() {
     opener = document.activeElement;
+    connectionOpen = false;
     sheet.hidden = false;
     document.body.classList.add('sheet-open');
     requestAnimationFrame(() => sheet.classList.add('is-open'));
@@ -53,6 +54,7 @@ export function createSettingsSheet({ getTheme, setTheme, getUnits, setUnits, ge
   }
 
   // ---- About ----
+  let connectionOpen = false; // the failure list under "Open-Meteo connection": closed each time Settings opens
   const link = (href, text) => `<a href="${href}" target="_blank" rel="noopener">${text}</a>`;
   function renderAbout() {
     const a = getAbout();
@@ -79,22 +81,38 @@ export function createSettingsSheet({ getTheme, setTheme, getUnits, setUnits, ge
           <li>Type: ${link('https://github.com/jpt/barlow', 'Barlow')} by Jeremy Tribby (${link('https://openfontlicense.org/', 'SIL Open Font License')})</li>
         </ul>
       </li>`;
-    aboutList.querySelector('#about-clear-log')?.addEventListener('click', () => { clearLog(); renderAbout(); });
+    aboutList.querySelector('#about-clear-log')?.addEventListener('click', () => { clearLog(); connectionOpen = false; renderAbout(); });
+    aboutList.querySelector('.conn-toggle')?.addEventListener('click', (e) => {
+      connectionOpen = !connectionOpen;
+      e.currentTarget.setAttribute('aria-expanded', String(connectionOpen));
+      aboutList.querySelector('#about-failures').hidden = !connectionOpen;
+    });
   }
 
   // How Open-Meteo forecast requests went on this phone over the past week (see js/connection-log.js).
   function connectionHtml() {
     const s = connectionSummary();
+    const slow = s.slow ? `${s.slow} slow ${s.slow === 1 ? 'answer' : 'answers'} (over 4 s)` : '';
     const head = s.failures
-      ? `${s.failures} of ${s.requests} forecast requests failed in the last 7 days`
-      : 'No problems in the last 7 days';
-    // Times in the phone's own time zone
-    const list = s.recent.map((f) => `<li>${escapeHtml(fmtWeekday(f.t))} ${escapeHtml(fmtTime(f.t))}: ${escapeHtml(f.text)}</li>`).join('');
-    return `<li class="about-item" id="about-connection">
+      ? `${s.failures} of ${s.requests} forecast requests failed in the last 7 days${slow ? ` · ${slow}` : ''}`
+      : slow ? `No failures in the last 7 days · ${slow}` : 'No problems in the last 7 days';
+    if (!s.recent.length) {
+      return `<li class="about-item" id="about-connection">
         <span class="row-title">Open-Meteo connection</span>
         <span class="row-sub">${head}</span>
-        ${list ? `<ul class="about-credits about-failures">${list}</ul>
-        <button class="text-btn about-clear" type="button" id="about-clear-log">Clear</button>` : ''}
+      </li>`;
+    }
+    // Times in the phone's own time zone. The list is hidden until the row is opened.
+    const list = s.recent.map((f) => `<li>${escapeHtml(fmtWeekday(f.t))} ${escapeHtml(fmtTime(f.t))}: ${escapeHtml(f.text)}</li>`).join('');
+    return `<li class="about-item" id="about-connection">
+        <button class="conn-toggle" type="button" aria-expanded="${connectionOpen}" aria-controls="about-failures">
+          <span class="conn-text"><span class="row-title">Open-Meteo connection</span> <span class="row-sub">${head}</span></span>
+          <span class="conn-chev" aria-hidden="true">${ICON.chevronDown}</span>
+        </button>
+        <div id="about-failures"${connectionOpen ? '' : ' hidden'}>
+          <ul class="about-credits about-failures">${list}</ul>
+          <button class="text-btn about-clear" type="button" id="about-clear-log">Clear</button>
+        </div>
       </li>`;
   }
 

@@ -16,8 +16,8 @@ async function settle(promise) {
  * network failure, 429/5xx) and the place is covered by NWS, the NWS forecast is used instead
  * (model.backup = true). Otherwise the Open-Meteo error is thrown (it carries `kind`).
  */
-export async function loadWeather(place, { days = 7 } = {}) {
-  const forecastP = settle(om.getForecast(place, days));
+export async function loadWeather(place, { days = 7, why = 'screen' } = {}) {
+  const forecastP = settle(om.getForecast(place, days, { why }));
   const aqP = settle(om.getAirQuality(place));
   const nwsP = settle(loadNws(place));
 

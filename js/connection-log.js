@@ -8,6 +8,16 @@ const KEY = 'wx.omFailures';
 const KEEP_DAYS = 7;
 const KEEP_FAILURES = 10;
 const DAY = 24 * 3600 * 1000;
+const SLOW_MS = 4000; // an answer slower than this counts as slow
+const REOPEN_S = 20; // a request this soon after the app came to the front counts as "right after opening"
+
+// When the app last came to the front (it also starts here when the page loads).
+let openedAt = Date.now();
+if (typeof document !== 'undefined') {
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') openedAt = Date.now(); });
+}
+/** Seconds between the app coming to the front and `at` (a request's start). */
+export function secondsSinceOpen(at = Date.now()) { return Math.max(0, Math.round((at - openedAt) / 1000)); }
 
 const dayKey = (t) => new Date(t).toISOString().slice(0, 10);
 
@@ -26,26 +36,42 @@ function count(log, now, field) {
   d[field]++;
 }
 
-/** A forecast request that answered. */
-export function recordSuccess(now = Date.now()) {
+/** A forecast request that answered, in `ms` milliseconds (slow ones are counted separately). */
+export function recordSuccess(now = Date.now(), ms = 0) {
   const log = load(now);
   count(log, now, 'ok');
+  if (ms >= SLOW_MS) log.days[dayKey(now)].slow = (log.days[dayKey(now)].slow || 0) + 1;
   write(KEY, log);
 }
 
-/** A forecast request that failed: `err` is a fetchJson error (kind/status), `waitedMs` how long it took. */
-export function recordFailure(err, waitedMs, now = Date.now()) {
+/**
+ * A forecast request that failed: `err` is a fetchJson error (kind/status), `waitedMs` how long it took.
+ * `extra` may hold `attempt` (1 or 2), `why` ('saving' for a background save of another place) and `sinceOpen`
+ * (seconds since the app came to the front). Returns the entry's id, for `annotateFailure`.
+ */
+export function recordFailure(err, waitedMs, now = Date.now(), extra = {}) {
   const log = load(now);
   count(log, now, 'fail');
-  log.recent.push({
+  const entry = {
     t: now,
     kind: err?.kind || 'other',
     status: err?.status ?? null,
     ms: Math.round(waitedMs),
     online: typeof navigator !== 'undefined' ? navigator.onLine !== false : true,
-  });
+  };
+  for (const k of ['attempt', 'why', 'sinceOpen']) if (extra[k] != null) entry[k] = extra[k];
+  log.recent.push(entry);
   log.recent = log.recent.slice(-KEEP_FAILURES);
   write(KEY, log);
+  return now;
+}
+
+/** Add what was learned afterwards to a failure (`net`: 'ok' other sites answered, 'down' nothing did). */
+export function annotateFailure(id, fields) {
+  const log = load(Date.now());
+  let changed = false;
+  for (const f of log.recent) if (f.t === id) { Object.assign(f, fields); changed = true; }
+  if (changed) write(KEY, log);
 }
 
 export function clearLog() { remove(KEY); }
@@ -62,14 +88,27 @@ export function describeFailure(f) {
   return 'unreadable answer';
 }
 
-/** { requests, failures, recent: [{ t, text }] (newest first) } for the past week. */
+/** Short notes on when and how a failure happened (only what was recorded). */
+export function failureNotes(f) {
+  const notes = [];
+  if (f.attempt === 1) notes.push('first try');
+  else if (f.attempt === 2) notes.push('retry');
+  if (f.why === 'saving') notes.push('background save of another place');
+  if (typeof f.sinceOpen === 'number' && f.sinceOpen <= REOPEN_S) notes.push('right after opening the app');
+  if (f.net === 'ok') notes.push('other sites were reachable');
+  else if (f.net === 'down') notes.push('no internet at that moment');
+  return notes;
+}
+
+/** { requests, failures, slow, recent: [{ t, text }] (newest first) } for the past week. */
 export function summary(now = Date.now()) {
   const log = load(now);
-  let ok = 0, fail = 0;
-  for (const d of Object.values(log.days)) { ok += d.ok || 0; fail += d.fail || 0; }
+  let ok = 0, fail = 0, slow = 0;
+  for (const d of Object.values(log.days)) { ok += d.ok || 0; fail += d.fail || 0; slow += d.slow || 0; }
   return {
     requests: ok + fail,
     failures: fail,
-    recent: log.recent.slice().reverse().map((f) => ({ t: f.t, text: describeFailure(f) })),
+    slow,
+    recent: log.recent.slice().reverse().map((f) => ({ t: f.t, text: [describeFailure(f), ...failureNotes(f)].join(' · ') })),
   };
 }

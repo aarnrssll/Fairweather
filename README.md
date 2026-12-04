@@ -72,15 +72,19 @@ last forecast it loaded.
   - Settings are saved on the phone; "Reset layout to default" restores the original layout.
   - About: app version, where the current conditions come from for the place you're viewing (a nearby
     NWS station, Open-Meteo's model, or the saved forecast when offline), and data credits.
-- **When Open-Meteo doesn't answer:** the app retries once, then (for US places) uses the National Weather Service
+- **When Open-Meteo doesn't answer:** each try waits 6 seconds, and the app tries a second time on a fresh
+  connection (a stalled connection usually recovers), then (for US places) uses the National Weather Service
   forecast instead, with a note saying so; pressure (and its graphs), cloud layers, UV, air quality, snow depth,
   freezing level and the rain note are unavailable until
   Open-Meteo is back, and the app switches back automatically (it checks every 2 minutes). Outside the US it
   shows saved weather or "Couldn't reach the forecast service" ("No connection" only when the phone is offline).
   Settings › About → "Open-Meteo connection" shows how forecast requests went on this phone over the last 7 days:
-  how many failed, and the last 10 failures in plain words ("no answer in 12 s", "couldn't connect", "too many
-  requests (429)", "server error (503)"), to tell a blocked or slow network from Open-Meteo's rate limit. Only
-  times and error types are kept on the phone (no places); "Clear" empties it.
+  how many failed, and how many answered slowly (4 seconds or more). Tap the row (chevron; folded away by default)
+  for the last 10 failures in plain words ("no answer in 6 s", "couldn't connect", "too many requests (429)",
+  "server error (503)"), each with notes: first try or retry, a background save of another place, right after
+  opening the app, and whether other sites were reachable at that moment (a quick check of the National Weather
+  Service, which tells a dropped connection from an Open-Meteo-specific problem). Only times and error types are
+  kept on the phone (no places); "Clear" empties it.
 - **Works with no connection:** every forecast is saved on the phone, and your current location and
   favorites are saved in the background (refreshed when over 30 minutes old). With no connection the app
   shows the saved weather with a "No connection · showing weather saved X ago" note. If the saved reading
