@@ -130,6 +130,7 @@ async function routes(context, opt = {}) {
   await context.route(/api\.rainviewer\.com/, (route) => gate(route) || json(route, fx('rainviewer-maps.json')));
   await context.route(/api\.weather\.gov/, (route) => {
     if (gate(route)) return;
+    if (opt.nwsOut?.value) return route.abort('failed'); // NWS gone too: not even a backup forecast
     if (opt.nwsDown) return json(route, { title: 'Unexpected Problem' }, 500);
     const u = new URL(route.request().url());
     const p = u.pathname;
@@ -1866,6 +1867,94 @@ async function main() {
         await page.click('#settings-btn');
         await page.waitForSelector('#settings.is-open');
         check(await page.getAttribute('.conn-toggle', 'aria-expanded') === 'false', 'reopening Settings starts folded away again');
+        check(errors.filter((e) => !/Failed to load resource/.test(e)).length === 0, 'no page errors');
+        await context.close();
+      }
+    }
+
+    // While the NWS backup shows, Open-Meteo is rechecked after 15 s, 45 s, then every 2 minutes
+    console.log('Backup rechecks');
+    {
+      const setup = async (extra = {}) => {
+        const omDown = { value: 'network' };
+        const seenDays = [];
+        const r = await newPage(browser, { seed: { 'wx.last': { type: 'place', place: GEORGETOWN } }, omDown, seenDays, nearStation: true, ...extra });
+        await r.page.goto(BASE);
+        await loaded(r.page);
+        await r.page.waitForFunction(() => window.__wx.state.model?.backup && !window.__wx.state.loading, null, { timeout: 15000 });
+        const settle = async () => {
+          await r.page.waitForTimeout(150);
+          await r.page.waitForFunction(() => !window.__wx.state.loading, null, { timeout: 15000 });
+        };
+        // Move the page's clock; resolves with how many forecast loads (2 requests each while Open-Meteo is down) started
+        const ahead = async (ms) => {
+          const before = seenDays.length;
+          await r.context.clock.fastForward(ms);
+          await settle();
+          return (seenDays.length - before) / 2;
+        };
+        return { ...r, omDown, seenDays, ahead, settle };
+      };
+      // 1. The schedule, and recovery
+      {
+        const { page, errors, context, omDown, seenDays, ahead } = await setup();
+        const loads = [];
+        loads.push(await ahead(14000)); loads.push(await ahead(2000)); // 15 s
+        loads.push(await ahead(44000)); loads.push(await ahead(2000)); // then 45 s
+        loads.push(await ahead(119000)); loads.push(await ahead(2000)); // then 2 minutes
+        loads.push(await ahead(60000)); loads.push(await ahead(61000)); // and again 2 minutes
+        check(loads.join() === '0,1,0,1,0,1,0,1', `rechecks come after 15 s, 45 s, then every 2 minutes (loads per step: ${loads.join(' ')})`);
+        omDown.value = false;
+        const rec = await ahead(121000);
+        const back = await page.evaluate(() => !window.__wx.state.model.backup);
+        check(back, 'when Open-Meteo answers at a recheck, the real forecast replaces the backup');
+        const n = seenDays.length;
+        await context.clock.fastForward(600000);
+        await page.waitForTimeout(300);
+        check(seenDays.length === n, 'and the rechecks stop');
+        check(errors.filter((e) => !/Failed to load resource/.test(e)).length === 0, 'no page errors');
+        await context.close();
+      }
+      // 2. Pull to refresh, a new place, and coming back to the app start the 15-second step over
+      {
+        const { page, context, ahead, settle } = await setup();
+        await ahead(16000); await ahead(46000); // now waiting 2 minutes
+        await page.evaluate(() => window.__wx.refresh());
+        await settle();
+        const pull = [await ahead(14000), await ahead(2000)];
+        check(pull.join() === '0,1', `pull to refresh restarts the schedule at 15 s (${pull.join(' ')})`);
+        await ahead(46000); // 2-minute step again
+        await page.evaluate((p) => window.__wx.select({ type: 'place', place: p }), GEORGETOWN);
+        await page.waitForFunction(() => window.__wx.state.model?.backup && !window.__wx.state.loading, null, { timeout: 15000 });
+        const sw = [await ahead(14000), await ahead(2000)];
+        check(sw.join() === '0,1', `switching places restarts it at 15 s (${sw.join(' ')})`);
+        // Back in the app: sooner than the 45 s step that is pending
+        await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+        const vis = [await ahead(14000), await ahead(2000)];
+        check(vis.join() === '0,1', `coming back to the app restarts it at 15 s (${vis.join(' ')})`);
+        await context.close();
+      }
+      // 3. A hidden page makes no requests; it rechecks once it's showing again
+      {
+        const { page, context, ahead } = await setup();
+        await page.evaluate(() => Object.defineProperty(document, 'hidden', { value: true, configurable: true }));
+        const hidden = [await ahead(16000), await ahead(130000)];
+        await page.evaluate(() => Object.defineProperty(document, 'hidden', { value: false, configurable: true }));
+        const shown = await ahead(20000);
+        check(hidden.join() === '0,0' && shown === 1, `a hidden page makes no requests (${hidden.join(' ')}), then it rechecks (${shown})`);
+        await context.close();
+      }
+      // 4. Even NWS gone: the schedule goes on, the screen stays calm, and it recovers
+      {
+        const nwsOut = { value: false };
+        const { page, errors, context, omDown, ahead } = await setup({ nwsOut });
+        nwsOut.value = true;
+        const gone = [await ahead(16000), await ahead(46000), await ahead(121000)];
+        const calm = await page.evaluate(() => ({ temp: !!document.querySelector('.now-temp'), error: window.__wx.state.error, offline: window.__wx.state.offline, backup: !!window.__wx.state.model.backup }));
+        check(gone.join() === '1,1,1' && calm.temp && !calm.error && calm.offline && calm.backup, `with NWS gone too, the rechecks continue and the saved backup stays on screen (${gone.join(' ')})`);
+        nwsOut.value = false; omDown.value = false;
+        await ahead(121000);
+        check(await page.evaluate(() => !window.__wx.state.model.backup && !window.__wx.state.offline), 'when they answer again, the real forecast is back');
         check(errors.filter((e) => !/Failed to load resource/.test(e)).length === 0, 'no page errors');
         await context.close();
       }
