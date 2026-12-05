@@ -66,7 +66,8 @@ self.addEventListener('install', (event) => {
 self.addEventListener('activate', (event) => {
   event.waitUntil(
     caches.keys()
-      .then((keys) => Promise.all(keys.filter((k) => k !== VERSION).map((k) => caches.delete(k))))
+      // Only Fairweather's own old caches: other apps on aarnrssll.github.io share this origin's caches.
+      .then((keys) => Promise.all(keys.filter((k) => k.startsWith('wx-') && k !== VERSION).map((k) => caches.delete(k))))
       .then(() => self.clients.claim()),
   );
 });

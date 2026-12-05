@@ -247,6 +247,7 @@ async function main() {
       const scripts = ['js', 'js/sections', 'js/sources'].flatMap((d) => readdirSync(path.join(ROOT, d)).filter((f) => f.endsWith('.js')).map((f) => `./${d}/${f}`));
       const missing = scripts.filter((f) => !sw.includes(`'${f}'`));
       check(missing.length === 0, `service worker lists every app script${missing.length ? ` (missing: ${missing.join(', ')})` : ` (${scripts.length} files)`}`);
+      check(/keys\.filter\(\(k\) => k\.startsWith\('wx-'\) && k !== VERSION\)/.test(sw), 'service worker deletes only its own old caches (other apps share aarnrssll.github.io)');
     }
 
     // 1. US place: NWS + Open-Meteo, alert, nearby fresh station
