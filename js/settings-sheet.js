@@ -6,6 +6,7 @@ import { summary as connectionSummary, clearLog } from './connection-log.js';
 import { SECTIONS, TILES, GRAPHS, GRAPH_DAYS_MIN, GRAPH_DAYS_MAX, GRAPH_EXTRAS, defaultLayout, setGraphDetailsOpen } from './settings.js';
 import { ICON } from './icons.js';
 import { THEMES } from './themes.js';
+import { installSectionHtml } from './install.js';
 
 const UNIT_ROWS = [['temp', 'Temperature'], ['wind', 'Wind'], ['precip', 'Precipitation'], ['pressure', 'Pressure']];
 const sameUnits = (a, b) => Object.keys(UNIT_OPTIONS).every((k) => a[k] === b[k]);
@@ -50,6 +51,7 @@ export function createSettingsSheet({ getTheme, setTheme, getUnits, setUnits, ge
     for (const [kind, [el, known]] of Object.entries(LISTS)) renderOrder(el, kind, known);
     renderDays();
     renderExtras();
+    sheet.querySelector('#install-section').innerHTML = installSectionHtml();
     renderAbout();
   }
 

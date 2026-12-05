@@ -148,6 +148,7 @@ estimate", "Forecast for this hour" or "NWS forecast"), with a note there when N
 
 The welcome screen's install help adapts to the device: Safari steps on iPhone/iPad, Chrome steps on Android, and
 Chrome/Edge steps on a computer.
+The same steps are in Settings under **Install** (hidden once the app runs from the Home Screen).
 
 ## Publishing (one-time setup)
 The site deploys to GitHub Pages automatically on every push to `main` (`.github/workflows/pages.yml`).

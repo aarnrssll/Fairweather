@@ -604,6 +604,9 @@ body.radar-full { overflow: hidden; }
 /* Add to Home Screen instructions */
 .welcome-install { font-size: 15px; margin-top: 4px; }
 .install-steps { margin: 12px 0; padding-left: 22px; font-size: 16px; line-height: 1.5; }
+/* The steps inside Settings: a little tighter than in the dialog */
+.install-item .install-steps { margin: 6px 0 4px; font-size: 15px; }
+.install-item .install-note { margin: 4px 0 0; font-size: 13px; color: var(--text-secondary); }
 .install-steps li { margin-bottom: 10px; }
 .inline-glyph { vertical-align: -3px; color: var(--accent); }
 .install-note { color: var(--text-secondary); font-size: 14px; margin: 0; }
