@@ -537,14 +537,15 @@ body.radar-full { overflow: hidden; }
 .about-credits li { margin: 3px 0; }
 .about-clear { justify-self: start; min-height: 36px; padding: 0; }
 /* "Open-Meteo connection": the summary is the button that shows or hides the failures */
-.conn-toggle {
+.conn-toggle, .install-toggle {
   display: flex; align-items: center; gap: 8px; width: 100%; min-height: 44px; padding: 0;
   background: none; border: 0; font: inherit; color: inherit; text-align: left; cursor: pointer;
 }
-.conn-toggle:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 6px; }
+.conn-toggle:focus-visible, .install-toggle:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 6px; }
 .conn-text { display: grid; gap: 2px; flex: 1; min-width: 0; }
 .conn-chev { display: inline-flex; color: var(--text-secondary); transition: transform .2s ease; }
-.conn-toggle[aria-expanded="true"] .conn-chev { transform: rotate(180deg); }
+.conn-toggle[aria-expanded="true"] .conn-chev, .install-toggle[aria-expanded="true"] .conn-chev { transform: rotate(180deg); }
+#install-steps[hidden] { display: none; }
 #about-failures[hidden] { display: none; }
 /* Keep the map library's internal layers (z-index up to 1000) inside the map, below sheets and dialogs. */
 .radar-map { position: relative; isolation: isolate; z-index: 0; }
@@ -604,6 +605,9 @@ body.radar-full { overflow: hidden; }
 /* Add to Home Screen instructions */
 .welcome-install { font-size: 15px; margin-top: 4px; }
 .install-steps { margin: 12px 0; padding-left: 22px; font-size: 16px; line-height: 1.5; }
+/* The steps inside Settings: a little tighter than in the dialog */
+.install-item .install-steps { margin: 2px 0 4px; font-size: 15px; }
+.install-item .install-note { margin: 4px 0 0; font-size: 13px; color: var(--text-secondary); }
 .install-steps li { margin-bottom: 10px; }
 .inline-glyph { vertical-align: -3px; color: var(--accent); }
 .install-note { color: var(--text-secondary); font-size: 14px; margin: 0; }

@@ -6,6 +6,7 @@ import { summary as connectionSummary, clearLog } from './connection-log.js';
 import { SECTIONS, TILES, GRAPHS, GRAPH_DAYS_MIN, GRAPH_DAYS_MAX, GRAPH_EXTRAS, defaultLayout, setGraphDetailsOpen } from './settings.js';
 import { ICON } from './icons.js';
 import { THEMES } from './themes.js';
+import { installSectionHtml } from './install.js';
 
 const UNIT_ROWS = [['temp', 'Temperature'], ['wind', 'Wind'], ['precip', 'Precipitation'], ['pressure', 'Pressure']];
 const sameUnits = (a, b) => Object.keys(UNIT_OPTIONS).every((k) => a[k] === b[k]);
@@ -28,6 +29,7 @@ export function createSettingsSheet({ getTheme, setTheme, getUnits, setUnits, ge
   function open() {
     opener = document.activeElement;
     connectionOpen = false;
+    installOpen = false;
     sheet.hidden = false;
     document.body.classList.add('sheet-open');
     requestAnimationFrame(() => sheet.classList.add('is-open'));
@@ -50,7 +52,20 @@ export function createSettingsSheet({ getTheme, setTheme, getUnits, setUnits, ge
     for (const [kind, [el, known]] of Object.entries(LISTS)) renderOrder(el, kind, known);
     renderDays();
     renderExtras();
+    renderInstall();
     renderAbout();
+  }
+
+  // ---- Install: the steps are folded away until the row is opened (closed each time Settings opens) ----
+  let installOpen = false;
+  function renderInstall() {
+    const box = sheet.querySelector('#install-section');
+    box.innerHTML = installSectionHtml(installOpen);
+    box.querySelector('.install-toggle')?.addEventListener('click', (e) => {
+      installOpen = !installOpen;
+      e.currentTarget.setAttribute('aria-expanded', String(installOpen));
+      box.querySelector('#install-steps').hidden = !installOpen;
+    });
   }
 
   // ---- About ----
