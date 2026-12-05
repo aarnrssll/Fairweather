@@ -1256,10 +1256,28 @@ async function main() {
         await page.waitForSelector('#welcome-install');
         await page.click('#settings-btn');
         await page.waitForSelector('#settings.is-open');
+        const fold = await page.evaluate(() => {
+          const b = document.querySelector('.install-toggle');
+          const vis = (el) => !!el && el.offsetParent !== null;
+          return { expanded: b.getAttribute('aria-expanded'), title: vis(b.querySelector('.row-title')), steps: vis(document.querySelector('#install-steps')), chev: !!b.querySelector('.conn-chev svg'), h: b.offsetHeight };
+        });
+        got[name] = { fold };
+        await page.click('.install-toggle');
+        await page.waitForTimeout(300);
+        got[name].open = await page.evaluate(() => ({ expanded: document.querySelector('.install-toggle').getAttribute('aria-expanded'), steps: document.querySelector('#install-steps').offsetParent !== null, turn: getComputedStyle(document.querySelector('.install-toggle .conn-chev')).transform }));
         const inSettings = await page.$$eval('#install-section .install-steps li', (els) => els.map((e) => e.textContent.replace(/\s+/g, ' ').trim()));
-        got[name] = { body: await text(page, '#install-section'), inSettings, heading: await page.locator('#install-section h3').innerText(), errors };
+        Object.assign(got[name], { body: await text(page, '#install-section'), inSettings, heading: await page.locator('#install-section h3').innerText(), errors });
         if (name === 'iPhone') {
           const above = await page.evaluate(() => document.querySelector('#install-section').getBoundingClientRect().top < document.querySelector('#about').getBoundingClientRect().top);
+          await page.focus('.install-toggle');
+          await page.keyboard.press('Enter');
+          got.iPhone.enter = await page.getAttribute('.install-toggle', 'aria-expanded');
+          await page.click('.install-toggle'); // open again, then leave Settings and come back
+          await page.click('#settings-done');
+          await page.waitForSelector('#settings', { state: 'hidden' });
+          await page.click('#settings-btn');
+          await page.waitForSelector('#settings.is-open');
+          got.iPhone.reopened = await page.getAttribute('.install-toggle', 'aria-expanded');
           await page.click('#settings-done');
           await page.waitForSelector('#settings', { state: 'hidden' });
           await page.click('#welcome-install');
@@ -1269,7 +1287,10 @@ async function main() {
         }
         await context.close();
       }
+      check(Object.values(got).every((g) => g.fold.expanded === 'false' && g.fold.title && !g.fold.steps && g.fold.chev && g.fold.h >= 44), 'the install steps are folded away by default: only the title and a chevron show');
+      check(Object.values(got).every((g) => g.open.expanded === 'true' && g.open.steps && g.open.turn !== 'none'), 'tapping the row shows the steps and turns the chevron');
       check(got.iPhone.heading === 'Install' && got.iPhone.body.includes('Safari') && got.iPhone.body.includes('Add to Home Screen') && got.iPhone.body.includes('Open as Web App'), 'Settings shows the Safari install steps on an iPhone');
+      check(got.iPhone.enter === 'false' && got.iPhone.reopened === 'false', 'Enter folds the steps away again, and reopening Settings starts folded away');
       check(got.iPhone.same && got.iPhone.above, 'they are the same steps as the welcome dialog, and sit above About');
       check(got.Android.body.includes('Chrome') && got.Android.body.includes('⋮') && !got.Android.body.includes('Safari'), 'Settings shows the Chrome steps on Android');
       check(got.desktop.body.includes('Install Fairweather') && got.desktop.body.includes('address bar') && !got.desktop.body.includes('iPhone'), 'Settings shows the Chrome/Edge steps on a computer');

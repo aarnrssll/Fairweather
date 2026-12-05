@@ -29,6 +29,7 @@ export function createSettingsSheet({ getTheme, setTheme, getUnits, setUnits, ge
   function open() {
     opener = document.activeElement;
     connectionOpen = false;
+    installOpen = false;
     sheet.hidden = false;
     document.body.classList.add('sheet-open');
     requestAnimationFrame(() => sheet.classList.add('is-open'));
@@ -51,8 +52,20 @@ export function createSettingsSheet({ getTheme, setTheme, getUnits, setUnits, ge
     for (const [kind, [el, known]] of Object.entries(LISTS)) renderOrder(el, kind, known);
     renderDays();
     renderExtras();
-    sheet.querySelector('#install-section').innerHTML = installSectionHtml();
+    renderInstall();
     renderAbout();
+  }
+
+  // ---- Install: the steps are folded away until the row is opened (closed each time Settings opens) ----
+  let installOpen = false;
+  function renderInstall() {
+    const box = sheet.querySelector('#install-section');
+    box.innerHTML = installSectionHtml(installOpen);
+    box.querySelector('.install-toggle')?.addEventListener('click', (e) => {
+      installOpen = !installOpen;
+      e.currentTarget.setAttribute('aria-expanded', String(installOpen));
+      box.querySelector('#install-steps').hidden = !installOpen;
+    });
   }
 
   // ---- About ----

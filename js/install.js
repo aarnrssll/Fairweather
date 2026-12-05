@@ -2,6 +2,8 @@
 // (iPhone/iPad Safari, Android Chrome, or desktop Chrome/Edge). No install button, by choice.
 // Not shown when the app is already running from the Home Screen.
 
+import { ICON } from './icons.js';
+
 export function isInstalled() {
   return window.matchMedia?.('(display-mode: standalone)').matches || navigator.standalone === true;
 }
@@ -70,15 +72,23 @@ export function showInstallSteps() {
   dlg.showModal();
 }
 
-/** Settings' Install section for this device; nothing when the app already runs from the Home Screen. */
-export function installSectionHtml() {
+/**
+ * Settings' Install section for this device, with the steps folded away unless `open`; nothing when the
+ * app already runs from the Home Screen.
+ */
+export function installSectionHtml(open = false) {
   if (isInstalled()) return '';
   const c = installContent();
   return `<div class="list-head"><h3>Install</h3></div>
       <ul class="list" aria-label="Install">
         <li class="about-item install-item">
-          <span class="row-title">${c.title}</span>
-          ${stepsHtml(c)}
+          <button class="install-toggle" type="button" aria-expanded="${open}" aria-controls="install-steps">
+            <span class="conn-text"><span class="row-title">${c.title}</span></span>
+            <span class="conn-chev" aria-hidden="true">${ICON.chevronDown}</span>
+          </button>
+          <div id="install-steps"${open ? '' : ' hidden'}>
+            ${stepsHtml(c)}
+          </div>
         </li>
       </ul>`;
 }
