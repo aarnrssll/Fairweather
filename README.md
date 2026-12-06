@@ -91,7 +91,9 @@ last forecast it loaded.
   is old, current conditions switch to the saved forecast for the current hour. The radar needs a connection.
 
 - **Support:** a "Support Fairweather" link at the bottom of the main screen opens the Ko-fi page
-  (https://ko-fi.com/H0F32BLQ93). The app stays free; tips are optional.
+  (https://ko-fi.com/H0F32BLQ93). The app stays free; tips are optional. A **Share** button beside it shares the
+  app's link (https://aarnrssll.github.io/Fairweather/) through the phone's share sheet, or copies it where there's
+  no share sheet.
 
 ## Data sources (all free, no API keys)
 | Source | Used for |

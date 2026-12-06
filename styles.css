@@ -613,11 +613,12 @@ body.radar-full { overflow: hidden; }
 .install-note { color: var(--text-secondary); font-size: 14px; margin: 0; }
 
 /* Support link (Ko-fi) at the bottom of the main screen */
-.foot-support { margin-top: 14px !important; }
+.foot-support { margin-top: 14px !important; display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; }
 .support-link {
   display: inline-flex; align-items: center; gap: 6px; min-height: 40px; padding: 0 16px;
   border-radius: 12px; border: 1.5px solid var(--border); background: transparent;
   color: var(--text-primary); font-size: 14px; font-weight: 600; text-decoration: none;
+  font-family: inherit; cursor: pointer; -webkit-appearance: none; appearance: none;
 }
 .support-link svg { color: var(--accent); }
 
