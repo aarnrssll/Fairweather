@@ -20,7 +20,7 @@ import { timeAgo, escapeHtml } from './format.js';
 import { alertsHtml, bindAlerts } from './sections/alerts.js';
 import { nowHtml } from './sections/now.js';
 import { dailyHtml, bindDaily } from './sections/daily.js';
-import { footerHtml } from './sections/footer.js';
+import { footerHtml, shareApp } from './sections/footer.js';
 
 settings.runMigrations(); // before any setting is read
 
@@ -292,6 +292,15 @@ function render() {
     <section class="now panel" aria-label="Current conditions">${nowHtml(m, { units: state.units, tiles: state.layout.tiles })}</section>
     ${shown.map((id) => sectionHtml[id]()).join('')}
     <footer class="foot">${footerHtml(m)}</footer>`;
+  const shareBtn = main.querySelector('.share-btn');
+  shareBtn?.addEventListener('click', async () => {
+    const label = shareBtn.querySelector('.share-label');
+    const result = await shareApp();
+    if (result === 'copied' || result === 'failed') {
+      label.textContent = result === 'copied' ? 'Link copied' : 'Couldn’t share';
+      setTimeout(() => { label.textContent = 'Share'; }, 2000);
+    }
+  });
   if (shown.includes('graph')) {
     main.querySelector('.graph-expand').addEventListener('click', () => setGraphFull(!state.graphFull));
     // The hint goes away for good after the first tap or scroll on the graph.

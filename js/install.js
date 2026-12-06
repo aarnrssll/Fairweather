@@ -8,7 +8,7 @@ export function isInstalled() {
   return window.matchMedia?.('(display-mode: standalone)').matches || navigator.standalone === true;
 }
 
-const SHARE_GLYPH = '<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" class="inline-glyph"><path d="M12 3v12M8 7l4-4 4 4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><path d="M6 11v8h12v-8" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+const SHARE_GLYPH = ICON.share.replace('<svg ', '<svg class="inline-glyph" ');
 const PLUS_GLYPH = '<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" class="inline-glyph"><rect x="4" y="4" width="16" height="16" rx="4" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 8v8M8 12h8" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>';
 
 /** 'ios' (iPhone, iPad; iPadOS reports itself as a Mac with a touch screen), 'android' or 'desktop'. */

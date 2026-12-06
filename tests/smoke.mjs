@@ -1309,6 +1309,54 @@ async function main() {
       }
     }
 
+    // Share button next to Support
+    console.log('Share button');
+    {
+      const PUBLIC = 'https://aarnrssll.github.io/Fairweather/';
+      const scenarios = {
+        sheet: () => { window.__shared = []; Object.defineProperty(navigator, 'share', { value: async (d) => { window.__shared.push(d); }, configurable: true }); },
+        cancel: () => { Object.defineProperty(navigator, 'share', { value: async () => { throw new DOMException('cancelled', 'AbortError'); }, configurable: true }); },
+        clip: () => { window.__copied = []; Object.defineProperty(navigator, 'share', { value: undefined, configurable: true }); Object.defineProperty(navigator, 'clipboard', { value: { writeText: async (t) => { window.__copied.push(t); } }, configurable: true }); },
+        none: () => { Object.defineProperty(navigator, 'share', { value: undefined, configurable: true }); Object.defineProperty(navigator, 'clipboard', { value: undefined, configurable: true }); },
+      };
+      const got = {};
+      for (const [name, init] of Object.entries(scenarios)) {
+        const { page, errors, context } = await newPage(browser, { seed: { 'wx.last': { type: 'place', place: GEORGETOWN } }, nearStation: true });
+        await page.addInitScript(init);
+        await page.goto(BASE);
+        await loaded(page);
+        const btn = page.locator('.foot .share-btn');
+        got[name] = { errors, count: await btn.count() };
+        if (got[name].count) {
+          got[name].row = await page.evaluate(() => {
+            const a = document.querySelector('.foot .support-link:not(.share-btn)').getBoundingClientRect();
+            const b = document.querySelector('.foot .share-btn').getBoundingClientRect();
+            return { sameRow: Math.abs(a.top - b.top) < 2, h: Math.round(b.height), hSupport: Math.round(a.height), last: document.querySelector('#content').lastElementChild.contains(document.querySelector('.share-btn')) };
+          });
+          got[name].before = (await btn.innerText()).trim();
+          await btn.click();
+          await page.waitForTimeout(50);
+          got[name].after = (await btn.innerText()).trim();
+          got[name].shared = await page.evaluate(() => window.__shared || null);
+          got[name].copied = await page.evaluate(() => window.__copied || null);
+          if (name === 'clip') {
+            await page.clock.fastForward(2500);
+            got[name].later = (await btn.innerText()).trim();
+          }
+          if (name === 'sheet') await shot(page, 'share-footer');
+        }
+        await context.close();
+      }
+      const s = got.sheet;
+      check(s.count === 1 && s.before === 'Share' && s.row.sameRow && s.row.h === s.row.hSupport && s.row.last, 'a Share button sits beside the Support button, the same size, at the bottom of the main screen');
+      check(s.shared?.length === 1 && s.shared[0].url === PUBLIC && s.shared[0].title === 'Fairweather' && /free weather app/i.test(s.shared[0].text) && s.after === 'Share', 'Share opens the share sheet with the app name, a line about it and the public link');
+      check(got.cancel.count === 1 && got.cancel.after === 'Share', 'dismissing the share sheet shows nothing');
+      check(got.clip.count === 1 && got.clip.copied?.[0] === PUBLIC && got.clip.after === 'Link copied' && got.clip.later === 'Share', 'with no share sheet, Share copies the link and says so for a moment');
+      check(got.none.count === 0, 'with no share sheet and no clipboard there is no Share button');
+      const errsS = Object.values(got).flatMap((x) => x.errors);
+      check(errsS.length === 0, `no page errors${errsS.length ? `: ${errsS.join(' | ')}` : ''}`);
+    }
+
     // The "Weather instrument" design
     console.log('Weather instrument design');
     {
