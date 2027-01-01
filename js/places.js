@@ -1,7 +1,7 @@
 // Places: names and labels, favorites, the last viewed place, and the phone's current location.
 
 import { US_STATES, fetchJson } from './sources/openmeteo.js';
-import { getPoint } from './sources/nws.js';
+import { getPoint, km } from './sources/nws.js';
 import { read, write } from './storage.js';
 
 const K = { favorites: 'wx.favorites', last: 'wx.last', current: 'wx.currentPlace' };
@@ -30,6 +30,20 @@ export function isFavorite(p) {
   if (!p) return false;
   const id = placeId(p);
   return getFavorites().some((f) => placeId(f) === id);
+}
+/**
+ * The nearest favorite within `maxKm` of `p`, or null. For the phone's location, which shifts a little each time,
+ * so an exact match would miss the favorite you saved right here.
+ */
+export function favoriteNear(p, maxKm = 2) {
+  if (!p) return null;
+  let best = null;
+  let bestKm = maxKm;
+  for (const f of getFavorites()) {
+    const d = km(p.lat, p.lon, f.lat, f.lon);
+    if (d <= bestKm) { best = f; bestKm = d; }
+  }
+  return best;
 }
 export function addFavorite(p) {
   const list = getFavorites();

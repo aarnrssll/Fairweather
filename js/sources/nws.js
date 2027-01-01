@@ -81,7 +81,8 @@ export async function getForecastPeriods(point) {
   }));
 }
 
-function km(lat1, lon1, lat2, lon2) {
+/** Distance between two points, in kilometers. */
+export function km(lat1, lon1, lat2, lon2) {
   const r = Math.PI / 180;
   const a = Math.sin(((lat2 - lat1) * r) / 2) ** 2 +
     Math.cos(lat1 * r) * Math.cos(lat2 * r) * Math.sin(((lon2 - lon1) * r) / 2) ** 2;

@@ -700,7 +700,54 @@ async function main() {
       await page.click('#welcome-locate');
       await loaded(page);
       check((await text(page, '.loc-name')) === 'Georgetown, CO', 'current location named from NWS (Georgetown, CO)');
-      check(await page.locator('#fav-btn').isHidden(), 'no star for current location');
+      {
+        const star = () => page.evaluate(() => {
+          const b = document.querySelector('#fav-btn');
+          return { shown: !b.hidden, on: b.classList.contains('is-on'), pressed: b.getAttribute('aria-pressed'),
+            favs: JSON.parse(localStorage.getItem('wx.favorites') || '[]'), sel: window.__wx.state.selection.type,
+            lat: window.__wx.state.selection.place.lat, dots: document.querySelectorAll('#pager .dot').length };
+        });
+        // Move the phone north by `deg` and use the current location again (0.009° is about 1 km).
+        const moveBy = async (deg) => {
+          const lat = GEORGETOWN.lat + deg;
+          await page.evaluate(([la, lo]) => {
+            navigator.geolocation.getCurrentPosition = (ok) => ok({ coords: { latitude: la, longitude: lo, altitude: null, accuracy: 30 }, timestamp: Date.now() });
+          }, [lat, GEORGETOWN.lon]);
+          await page.click('#loc-btn');
+          await page.waitForSelector('#sheet.is-open');
+          await page.click('#current-row');
+          await page.waitForSelector('#sheet', { state: 'hidden' });
+          await page.waitForFunction((la) => window.__wx.state.selection.place.lat === la && !window.__wx.state.loading, lat);
+        };
+        const s0 = await star();
+        check(s0.shown && !s0.on && s0.pressed === 'false' && s0.favs.length === 0, 'the star shows, empty, on the current location');
+        await shot(page, 'star-current-empty');
+        await page.click('#fav-btn');
+        const s1 = await star();
+        check(s1.on && s1.pressed === 'true' && s1.favs.length === 1 && s1.favs[0].name === 'Georgetown' && s1.favs[0].admin1 === 'Colorado'
+          && s1.favs[0].lat === GEORGETOWN.lat && s1.favs[0].lon === GEORGETOWN.lon && !('isCurrent' in s1.favs[0]), 'tapping it saves the place you’re at as a favorite');
+        check(s1.sel === 'current' && s1.dots === 2, 'you stay on the current location, and the favorite joins the pager');
+        await shot(page, 'star-current-filled');
+        await moveBy(0.045);
+        const s2 = await star();
+        check(!s2.on && s2.favs.length === 1 && s2.favs[0].lat === GEORGETOWN.lat, 'about 5 km away the star is empty and the favorite hasn’t moved');
+        await moveBy(0.003);
+        const s3 = await star();
+        check(s3.on && s3.lat !== GEORGETOWN.lat, 'back within a few hundred meters the star is filled');
+        await page.click('#fav-btn');
+        const s4 = await star();
+        check(!s4.on && s4.favs.length === 0 && s4.dots === 0, 'tapping the filled star removes that favorite');
+        await moveBy(0);
+        const near = await page.evaluate(async (g) => {
+          const { favoriteNear } = await import('./js/places.js');
+          const at = (deg) => ({ ...g, name: String(deg), lat: g.lat + deg });
+          const find = (favs) => { localStorage.setItem('wx.favorites', JSON.stringify(favs)); return favoriteNear(g)?.name ?? null; };
+          const out = { km1: find([at(0.009)]), km5: find([at(0.045)]), nearest: find([at(0.014), at(0.005), at(0.01)]), none: find([]) };
+          localStorage.removeItem('wx.favorites');
+          return out;
+        }, GEORGETOWN);
+        check(near.km1 === '0.009' && near.km5 === null && near.nearest === '0.005' && near.none === null, 'a favorite counts as “here” within 2 km, and the nearest one wins');
+      }
 
       await page.click('#loc-btn');
       await page.waitForSelector('.sheet.is-open');

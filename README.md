@@ -52,7 +52,9 @@ last forecast it loaded.
 - **Next 7 days.** Tap a day (the chevron shows it opens) to read the National Weather Service forecast text.
 - **Severe weather alerts** (US) as a banner; tap for full details and instructions.
 - **Locations:** use your current location, search by city, "City, State" or ZIP code, and save
-  **favorites**. Swipe left or right to move between them. Favorites are stored on the phone.
+  **favorites**. Swipe left or right to move between them. Favorites are stored on the phone. Tap the star while
+  viewing your current location to save the spot you're at now; that favorite stays put when you move on. The star is
+  filled whenever you're within 2 km (about 1.2 miles) of a favorite, since a phone's location shifts a little.
 - **Settings** (gear button):
   - Appearance: Automatic (follows the phone's light/dark setting), Light or Dark. Light uses the "Ocean"
     colors and Dark the "Midnight" colors.
