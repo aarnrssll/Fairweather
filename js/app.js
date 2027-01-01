@@ -390,6 +390,14 @@ function setGraphFull(on, { redraw = true } = {}) {
 }
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && state.graphFull) setGraphFull(false); });
 
+/** The favorite the header's star stands for: the place on screen, or for Current location one saved close by. */
+function selectedFavorite() {
+  const sel = state.selection;
+  if (!sel) return null;
+  if (sel.type === 'current') return places.favoriteNear(sel.place);
+  return places.isFavorite(sel.place) ? sel.place : null;
+}
+
 function renderHeader() {
   const sel = state.selection;
   const btn = $('#loc-btn');
@@ -397,11 +405,9 @@ function renderHeader() {
   btn.querySelector('.loc-name').textContent = name || 'Current location';
   btn.querySelector('.loc-pin').innerHTML = sel?.type === 'current' ? ICON.locate : '';
   const fav = $('#fav-btn');
-  if (!sel || sel.type === 'current') {
-    fav.hidden = true;
-  } else {
-    fav.hidden = false;
-    const on = places.isFavorite(sel.place);
+  fav.hidden = !sel;
+  if (sel) {
+    const on = !!selectedFavorite();
     fav.innerHTML = on ? ICON.starFilled : ICON.star;
     fav.classList.toggle('is-on', on);
     fav.setAttribute('aria-pressed', String(on));
@@ -478,8 +484,10 @@ async function startWithLocation() {
 $('#loc-btn').addEventListener('click', () => sheet.open());
 $('#fav-btn').addEventListener('click', () => {
   const sel = state.selection;
-  if (!sel || sel.type === 'current') return;
-  if (places.isFavorite(sel.place)) places.removeFavorite(sel.place); else places.addFavorite(sel.place);
+  if (!sel) return;
+  const fav = selectedFavorite();
+  // On Current location this saves the spot you're at now, as a favorite that stays put.
+  if (fav) places.removeFavorite(fav); else places.addFavorite(sel.place);
   renderHeader();
   renderPager();
 });
